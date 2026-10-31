@@ -16,7 +16,10 @@ import crypto from "node:crypto";
 import { WebSocketServer } from "ws";
 
 const PORT = Number(process.env.MOCK_PORT ?? 8080);
-const SESSION_COOKIE = "pulse_session=mock-session-1; Path=/; HttpOnly; SameSite=Lax";
+const SESSION_COOKIE = "pulse_session=mock-session-1; Path=/; HttpOnly; Secure; SameSite=Strict";
+// v1.2 double-submit CSRF: non-HttpOnly so client JS can echo it in X-CSRF-Token.
+const CSRF_VALUE = "mock-csrf-token";
+const CSRF_COOKIE = `pulse_csrf=${CSRF_VALUE}; Path=/; Secure; SameSite=Strict`;
 
 const uuid = () => crypto.randomUUID();
 const now = () => new Date().toISOString();
@@ -149,7 +152,7 @@ function json(res, status, payload, extraHeaders = {}) {
     "Content-Type": "application/json",
     "Access-Control-Allow-Origin": "http://localhost:5173",
     "Access-Control-Allow-Credentials": "true",
-    "Access-Control-Allow-Headers": "Content-Type, X-Request-ID, X-Requested-With, Idempotency-Key, Authorization",
+    "Access-Control-Allow-Headers": "Content-Type, X-Request-ID, X-CSRF-Token, Idempotency-Key, Authorization",
     "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
     ...extraHeaders,
   });
@@ -236,24 +239,36 @@ const server = http.createServer((req, res) => {
   /* everything below needs a dashboard session */
   if (path.startsWith("/api/")) {
     const mutating = !["GET", "HEAD", "OPTIONS"].includes(req.method ?? "GET");
-    if (mutating && req.headers["x-requested-with"] !== "Pulse") {
-      return errorEnvelope(res, 403, "csrf_required", "Missing X-Requested-With header");
+    // v1.2 double-submit CSRF: header must equal the pulse_csrf cookie.
+    if (mutating) {
+      const cookies = Object.fromEntries(
+        (req.headers.cookie ?? "")
+          .split("; ")
+          .filter(Boolean)
+          .map((c) => [c.slice(0, c.indexOf("=")), decodeURIComponent(c.slice(c.indexOf("=") + 1))]),
+      );
+      if (!cookies.pulse_csrf || req.headers["x-csrf-token"] !== cookies.pulse_csrf) {
+        return errorEnvelope(res, 400, "csrf_failed", "Missing or mismatching X-CSRF-Token");
+      }
     }
     const authed = hasSession(req);
 
     if (path === "/api/v1/session") {
       if (req.method === "GET") {
-        if (!authed) return errorEnvelope(res, 401, "unauthenticated", "No active session");
-        return json(res, 200, { data: { authenticated: true, mode: "single" } });
+        if (!authed) return errorEnvelope(res, 401, "unauthorized", "No active session");
+        return json(res, 200, { data: { authenticated: true, mode: "single" } }, { "Set-Cookie": CSRF_COOKIE });
       }
       if (req.method === "DELETE") {
-        if (!authed) return errorEnvelope(res, 401, "unauthenticated", "No active session");
-        res.setHeader("Set-Cookie", "pulse_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax");
+        if (!authed) return errorEnvelope(res, 401, "unauthorized", "No active session");
+        res.setHeader("Set-Cookie", [
+          "pulse_session=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict",
+          "pulse_csrf=; Path=/; Max-Age=0; Secure; SameSite=Strict",
+        ]);
         return json(res, 204, undefined);
       }
     }
 
-    if (!authed) return errorEnvelope(res, 401, "unauthenticated", "No active session");
+    if (!authed) return errorEnvelope(res, 401, "unauthorized", "No active session");
 
     if (path === "/api/v1/stats" && req.method === "GET") {
       const unread = messages.filter((m) => m.status === "unread").length;

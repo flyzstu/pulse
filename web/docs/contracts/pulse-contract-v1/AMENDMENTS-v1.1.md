@@ -9,7 +9,7 @@
 
 ---
 
-## 1. Realtime WebSocket 端点 `[FROZEN]`
+## 1. Realtime WebSocket 端点 `[FROZEN；TTL 30s 已被 v1.2 §3 修正为 60s]`
 
 **v1.0 缺口**：契约只定义了 `POST /api/v1/ws-ticket`，未定义 WS 连接端点与 ticket 传递方式。
 
@@ -20,7 +20,9 @@
 - 心跳：`server.connected.data.heartbeat_interval_seconds`（≥5）告知客户端间隔；客户端按该间隔发送 `client.ping`；服务端若 **2× 间隔**内未收到任何 `client.ping`，应断开连接（客户端会指数退避重连）
 - 其余协议（resume/replay/resumed/resync_required/sequence 语义）沿用 v1.0，不变
 
-## 2. CSRF 机制 `[FROZEN: 请求头约定]` / `[PROPOSED: 服务端增强]`
+## 2. CSRF 机制 `[SUPERSEDED by v1.2 §1]`
+
+> **v1.2 已以双提交 cookie（`pulse_csrf` + `X-CSRF-Token`，400 `csrf_failed`）取代本节约定。以下原文仅存档，不再有效。**
 
 **v1.0 缺口**：README 要求"状态变更需 CSRF 防护"但未定义机制。
 
@@ -43,7 +45,9 @@
 - 未知字段必须忽略（加性演进）；字段缺失时 SW 降级为通用通知
 - Quiet hours 由**服务端**执行：免打扰时段内服务端自行决定不发或降级推送，客户端无对应逻辑
 
-## 4. 错误 `code` 稳定枚举 `[FROZEN: 清单]` / `[PROPOSED: 具体字符串]`
+## 4. 错误 `code` 稳定枚举 `[SUPERSEDED by v1.2 §2]`
+
+> **v1.2 已按参考实现重新定案错误码清单（`unauthorized`/`csrf_failed` 等），下表作废。现行清单见 AMENDMENTS-v1.2.md §2 与 openapi.yaml `x-error-codes`。**
 
 **v1.0 缺口**：`error.code` 是自由字符串，前端需要按 code 分支处理（如 409 的两种含义），字符串不稳定会导致前端分支失效。
 
@@ -70,7 +74,9 @@
 
 客户端 resume 依赖 `GET /api/v1/events` 的可回放窗口。提议服务端保留**最近 ≥1000 条事件或 ≥24 小时**（两者取大），超出后返回 410 / `server.resync_required`。具体数值由后端按存储成本确定，但必须写入部署文档供前端调参。
 
-## 6. 会话建立方式 `[PROPOSED]`
+## 6. 会话建立方式 `[SUPERSEDED by v1.2 §5]`
+
+> **v1.2 已定案为 `PULSE_SESSION_TOKEN` 环境变量 + 浏览器手工设 cookie 模型，本节 bootstrap 端点提案作废。详见 AMENDMENTS-v1.2.md §5。**
 
 **v1.0 缺口**：单用户模型无登录端点，会话如何建立未定义。
 

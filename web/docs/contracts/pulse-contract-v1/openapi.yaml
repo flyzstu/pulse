@@ -1,57 +1,69 @@
 openapi: 3.1.0
 info:
   title: Pulse Personal Notification Hub API
-  version: 1.1.0
+  version: 1.2.0
   summary: Single-user personal notification hub API
   description: |
     Pulse is a single-user notification hub. Message state is global across all
     registered devices. Source API keys are used only by message-producing
     integrations; dashboard and device management use the browser session.
 
-    v1.1 amendments (see AMENDMENTS-v1.1.md for rationale):
-    - CSRF: every state-changing request (POST/PATCH/DELETE) MUST carry the
-      `X-Requested-With` header; servers MUST reject such requests without it
-      using 403. The session cookie is SameSite=Lax, HttpOnly, Secure.
-    - Error `code` values are a stable enum per endpoint (x-error-codes).
+    v1.2 amendments (see AMENDMENTS-v1.2.md for rationale; where v1.1 and v1.2
+    disagree, v1.2 wins):
+    - CSRF: double-submit cookie. Session establishment and GET /api/v1/session
+      set a non-HttpOnly `pulse_csrf` cookie; every state-changing request
+      (POST/PATCH/DELETE) MUST carry an `X-CSRF-Token` header equal to that
+      cookie. Missing or mismatching → 400 `csrf_failed`. Servers additionally
+      validate that the Origin header is same-origin (or explicitly allowed).
+    - Error `code` values are a stable enum (x-error-codes).
       Clients may branch on them; new codes may be added but existing ones
       MUST NOT be renamed.
     - Realtime WebSocket endpoint: GET {origin}/api/v1/ws?ticket=<ticket>
-      where ticket comes from POST /api/v1/ws-ticket (single-use, short TTL).
+      where ticket comes from POST /api/v1/ws-ticket (single-use, TTL 60s).
 servers:
   - url: https://pulse.example.com
     description: Replace with the deployed Pulse origin
 
-# v1.1: realtime connection convention (see AMENDMENTS-v1.1.md §1)
+# v1.1: realtime connection convention (see AMENDMENTS-v1.1.md §1; TTL fixed to
+# 60s in v1.2 to match the reference implementation)
 x-realtime:
   wsPath: /api/v1/ws
   ticketQueryParam: ticket
-  ticketTtlSeconds: 30
+  ticketTtlSeconds: 60
   heartbeatIntervalSecondsMin: 5
 
-# v1.1: stable error code enum. Additive only; renaming is a breaking change.
+# v1.2: stable error code enum, aligned with the reference Go implementation.
+# Additive only; renaming is a breaking change. `network_error` is a client-side
+# transport failure classification (never returned by the server).
 x-error-codes:
   auth:
-    - unauthenticated          # 401: no/invalid session
+    - unauthorized             # 401: no/invalid session or source key
   csrf:
-    - csrf_required            # 403: mutating request missing X-Requested-With
+    - csrf_failed              # 400: missing/mismatching X-CSRF-Token or bad Origin
   generic:
     - not_found                # 404
     - validation_failed        # 422
-    - rate_limited             # 429
     - internal_error           # 500
+    - not_ready                # 503: readiness probe, database unavailable
     - network_error            # client-side transport failure classification
+    - invalid_request          # 400: malformed body/params (generic)
   messages:
     - invalid_cursor           # 400: malformed cursor
-    - cursor_mismatch          # 400: cursor bound to different filters
+    - invalid_status           # 422: status value outside the enum
     - invalid_transition       # 409: illegal message status transition
+    - invalid_channel          # 422: unknown target channel
     - idempotency_conflict     # 409: same Idempotency-Key, different payload
   sources:
-    - name_conflict            # 409: duplicate source name
+    - conflict                 # 409: generic source conflict
   channels:
-    - slug_conflict            # 409: duplicate channel slug
-    - channel_in_use           # 409: channel still referenced by messages
+    - conflict                 # 409: duplicate channel slug
+    - channel_in_use           # 409: channel still referenced by messages / is default
   events:
     - cursor_expired           # 410: replay cursor older than retention
+  push:
+    - invalid_device           # 422
+    - invalid_endpoint         # 422: subscription endpoint failed SSRF checks
+    - encryption_unavailable   # 422: secretbox key not configured
 tags:
   - name: Health
   - name: Session
@@ -729,6 +741,24 @@ paths:
                           ticket: {type: string}
                           expires_at: {type: string, format: date-time}
         '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/v1/ws:
+    get:
+      tags: [Realtime]
+      operationId: connectWebSocket
+      summary: Connect to the Pulse realtime stream
+      description: |
+        Upgrade this request to WebSocket and provide the short-lived, single-use
+        ticket returned by POST /api/v1/ws-ticket as the `ticket` query parameter.
+        Tickets expire after 60 seconds. Redact the ticket query value from access logs.
+      security: []
+      parameters:
+        - name: ticket
+          in: query
+          required: true
+          schema: {type: string, minLength: 1}
+      responses:
+        '101': {description: WebSocket connection established}
+        '401': {$ref: '#/components/responses/Unauthorized'}
   /api/v1/settings:
     get:
       tags: [Stats]
@@ -773,12 +803,12 @@ components:
       type: apiKey
       in: cookie
       name: pulse_session
-      description: HttpOnly, Secure, SameSite=Lax session cookie. CSRF protection required for state-changing browser requests; v1.1 convention is the `X-Requested-With` header (see info.description).
+      description: HttpOnly, Secure, SameSite=Strict session cookie. CSRF protection required for state-changing browser requests; v1.2 convention is the double-submit `pulse_csrf` cookie + `X-CSRF-Token` header (see info.description).
     CsrfHeader:
       type: apiKey
       in: header
-      name: X-Requested-With
-      description: v1.1 CSRF convention. Required on POST/PATCH/DELETE dashboard requests.
+      name: X-CSRF-Token
+      description: v1.2 CSRF convention (double-submit). Value MUST equal the `pulse_csrf` cookie set by session establishment / GET /api/v1/session. Required on POST/PATCH/DELETE dashboard requests; mismatch → 400 `csrf_failed`.
     SourceApiKey:
       type: http
       scheme: bearer

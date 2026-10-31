@@ -14,7 +14,7 @@
 - Message ingestion uses a source-scoped Bearer API key. The source is inferred from the credential.
 - Source keys are shown only once and stored as hashes.
 - Message creation requires `Idempotency-Key`.
-- Message list order is `created_at DESC, id DESC`; cursor is opaque and bound to its filters.
+- Message list order is `created_at DESC, id DESC`; the cursor is opaque. v1.2: cursors are not fingerprint-bound to filters — clients must reset pagination when filters change.
 - Message status transitions:
   - `unread -> read`
   - `read -> unread`

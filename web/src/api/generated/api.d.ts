@@ -390,6 +390,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ws": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Connect to the Pulse realtime stream
+         * @description Upgrade this request to WebSocket and provide the short-lived, single-use
+         *     ticket returned by POST /api/v1/ws-ticket as the `ticket` query parameter.
+         *     Tickets expire after 60 seconds. Redact the ticket query value from access logs.
+         */
+        get: operations["connectWebSocket"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/settings": {
         parameters: {
             query?: never;
@@ -1494,6 +1516,27 @@ export interface operations {
                         };
                     };
                 };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    connectWebSocket: {
+        parameters: {
+            query: {
+                ticket: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description WebSocket connection established */
+            101: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             401: components["responses"]["Unauthorized"];
         };

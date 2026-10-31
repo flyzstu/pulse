@@ -3,13 +3,12 @@ import type { components } from "./generated/api";
 /**
  * Unified API client.
  *
- * Contract: docs/contracts/pulse-contract-v1/openapi.yaml
+ * Contract: docs/contracts/pulse-contract-v1/openapi.yaml (v1.2)
  *  - Dashboard/session auth rides the HttpOnly `pulse_session` cookie
  *    (credentials: "include") — no tokens in JS.
- *  - Session mutations require CSRF protection; the mechanism is not defined
- *    by the contract, so every state-changing request carries the
- *    `X-Requested-With` header (a common SameSite-cookie CSRF mitigation).
- *    Adjust here if the server picks a token-based scheme.
+ *  - CSRF (v1.2, double-submit): session establishment / GET /session set a
+ *    non-HttpOnly `pulse_csrf` cookie; every state-changing request echoes it
+ *    in the `X-CSRF-Token` header. Missing/mismatching → 400 `csrf_failed`.
  *  - Every request carries an `X-Request-ID`; server error envelopes return
  *    their own `request_id`, which we surface for support.
  */
@@ -59,6 +58,12 @@ function requestId(): string {
   return crypto.randomUUID();
 }
 
+/** Read a cookie value (contract `pulse_csrf` is hex; decode defensively). */
+function readCookie(name: string): string | null {
+  const match = document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]*)`));
+  return match ? decodeURIComponent(match[1]) : null;
+}
+
 interface RequestOptions {
   method?: "GET" | "POST" | "PATCH" | "DELETE";
   query?: Record<string, string | number | boolean | undefined | null>;
@@ -81,8 +86,12 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
 
   const headers: Record<string, string> = {
     "X-Request-ID": requestId(),
-    "X-Requested-With": "Pulse",
   };
+  // v1.2 double-submit CSRF: echo `pulse_csrf` on every state-changing request.
+  if (method !== "GET") {
+    const csrf = readCookie("pulse_csrf");
+    if (csrf) headers["X-CSRF-Token"] = csrf;
+  }
   if (body !== undefined) headers["Content-Type"] = "application/json";
 
   let response: Response;

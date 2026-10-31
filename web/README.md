@@ -4,7 +4,7 @@
 
 Pulse 是一个面向个人用户的统一消息推送与管理中心：来自 HTTP API、WebSocket、Agent、系统事件、Kubernetes、Redis、GitHub 等来源的消息，在这里统一接收、查看和管理。
 
-本仓库是 Pulse 的 Web / PWA 前端，**契约优先**实现——全部接口行为严格遵循 `docs/contracts/pulse-contract-v1/`（OpenAPI 3.1 + WebSocket JSON Schema，v1.1.0），通过 Session Cookie 对接真实 Go 后端。
+本仓库是 Pulse 的 Web / PWA 前端，**契约优先**实现——全部接口行为严格遵循 `docs/contracts/pulse-contract-v1/`（OpenAPI 3.1 + WebSocket JSON Schema，v1.2.0），通过 Session Cookie 对接真实 Go 后端。
 
 两条铁律：
 
@@ -72,7 +72,7 @@ src/
 ├── app/                  # router、providers（会话门禁 + 事件→缓存失效）
 └── styles/               # globals.css —— Design Tokens（浅色/深色）
 server/mock-server.mjs    # 契约 mock 后端（仅本地开发）
-docs/contracts/           # v1.1 契约 + 修订说明 + 行为断言表
+docs/contracts/           # v1.2 契约 + 修订说明 + 行为断言表
 docs/handoff/             # 后端开发/修复任务书
 ```
 
