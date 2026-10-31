@@ -1,0 +1,14 @@
+# Binaries
+/pulse-server
+*.exe
+
+# Test
+*.test
+*.out
+
+# Environment
+.env
+
+# Editors
+.idea/
+.vscode/

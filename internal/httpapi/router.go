@@ -1,0 +1,80 @@
+package httpapi
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
+)
+
+type Pinger interface {
+	Ping(context.Context) error
+}
+
+func NewRouter(version string, db *pgxpool.Pool, vapidPublicKey, dataEncryptionKey string, allowedOrigins []string, logger *slog.Logger) http.Handler {
+	registry := prometheus.NewRegistry()
+	metrics := newRequestMetrics(registry)
+
+	router := chi.NewRouter()
+	router.Use(RequestID)
+	router.Use(func(next http.Handler) http.Handler { return Recover(logger, next) })
+	router.Use(func(next http.Handler) http.Handler { return AccessLog(logger, next) })
+	router.Use(metrics.Middleware)
+
+	router.Get("/healthz", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, HealthResponse{Status: "ok", Version: version})
+	})
+	router.Get("/readyz", func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		if err := db.Ping(ctx); err != nil {
+			writeError(w, r, http.StatusServiceUnavailable, "not_ready", "Service is not ready")
+			return
+		}
+		writeJSON(w, http.StatusOK, HealthResponse{Status: "ok", Version: version})
+	})
+	router.Handle("/metrics", promhttp.HandlerFor(registry, promhttp.HandlerOpts{}))
+
+	router.Route("/api/v1", func(api chi.Router) {
+		api.Post("/messages", sourceAuth(db, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			createMessage(db, w, r)
+		})).ServeHTTP)
+		api.Get("/ws", func(w http.ResponseWriter, r *http.Request) { websocketEndpoint(db, w, r) })
+
+		dashboard := chi.NewRouter()
+		dashboard.Use(func(next http.Handler) http.Handler { return dashboardAuth(db, allowedOrigins, next) })
+		dashboard.Get("/session", func(w http.ResponseWriter, r *http.Request) {
+			token := cookieValue(r, "pulse_session")
+			csrf := fmtHex(sha256Bytes([]byte("pulse-csrf:" + token)))
+			w.Header().Add("Set-Cookie", (&http.Cookie{Name: "pulse_csrf", Value: csrf, Path: "/", Secure: true, SameSite: http.SameSiteStrictMode}).String())
+			writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"authenticated": true, "mode": "single"}})
+		})
+		dashboard.Delete("/session", func(w http.ResponseWriter, r *http.Request) {
+			hash := sha256Bytes([]byte(cookieValue(r, "pulse_session")))
+			_, _ = db.Exec(r.Context(), `UPDATE sessions SET revoked_at=now() WHERE token_hash=$1 AND revoked_at IS NULL`, hash)
+			http.SetCookie(w, &http.Cookie{Name: "pulse_session", Value: "", Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode, MaxAge: -1})
+			w.WriteHeader(http.StatusNoContent)
+		})
+		dashboard.Get("/stats", func(w http.ResponseWriter, r *http.Request) { getStats(db, w, r) })
+		dashboard.Get("/messages", func(w http.ResponseWriter, r *http.Request) { listMessages(db, w, r) })
+		dashboard.Get("/messages/{message_id}", func(w http.ResponseWriter, r *http.Request) { getMessage(db, w, r) })
+		dashboard.Patch("/messages/{message_id}", func(w http.ResponseWriter, r *http.Request) { updateMessage(db, w, r) })
+		dashboard.Delete("/messages/{message_id}", func(w http.ResponseWriter, r *http.Request) { deleteMessage(db, w, r) })
+		registerManagementRoutes(dashboard, db)
+		dashboard.Get("/events", func(w http.ResponseWriter, r *http.Request) { replayEvents(db, w, r) })
+		dashboard.Post("/ws-ticket", func(w http.ResponseWriter, r *http.Request) { createWSTicket(db, w, r) })
+		dashboard.Get("/push/vapid-public-key", func(w http.ResponseWriter, r *http.Request) { getVapidPublicKey(w, r, vapidPublicKey) })
+		dashboard.Get("/push/subscriptions", func(w http.ResponseWriter, r *http.Request) { listPushSubscriptions(db, w, r) })
+		dashboard.Post("/push/subscriptions", func(w http.ResponseWriter, r *http.Request) { upsertPushSubscription(db, dataEncryptionKey, w, r) })
+		dashboard.Delete("/push/subscriptions/{subscription_id}", func(w http.ResponseWriter, r *http.Request) { deletePushSubscription(db, w, r) })
+		dashboard.Get("/settings", func(w http.ResponseWriter, r *http.Request) { getSettings(db, w, r) })
+		dashboard.Patch("/settings", func(w http.ResponseWriter, r *http.Request) { updateSettings(db, w, r) })
+		api.Mount("/", dashboard)
+	})
+	return router
+}
