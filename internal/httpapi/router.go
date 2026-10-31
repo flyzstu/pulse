@@ -44,7 +44,7 @@ func NewRouter(version string, db *pgxpool.Pool, vapidPublicKey, dataEncryptionK
 		api.Post("/messages", sourceAuth(db, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			createMessage(db, w, r)
 		})).ServeHTTP)
-		api.Get("/ws", func(w http.ResponseWriter, r *http.Request) { websocketEndpoint(db, w, r) })
+		api.Get("/ws", func(w http.ResponseWriter, r *http.Request) { websocketEndpoint(db, allowedOrigins, w, r) })
 
 		dashboard := chi.NewRouter()
 		dashboard.Use(func(next http.Handler) http.Handler { return dashboardAuth(db, allowedOrigins, next) })

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"sync"
 	"time"
 
@@ -66,7 +67,13 @@ func (f *subscriptionFilter) matches(event wsEvent) bool {
 	return matchesChannels(event, channels)
 }
 
-func websocketEndpoint(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
+func websocketEndpoint(db *pgxpool.Pool, allowedOrigins []string, w http.ResponseWriter, r *http.Request) {
+	// Origin check BEFORE consuming the single-use ticket: a rejected
+	// cross-site handshake must not burn the caller's ticket.
+	if r.Header.Get("Origin") != "" && !sameOrigin(r, allowedOrigins) {
+		writeError(w, r, http.StatusForbidden, "csrf_failed", "Origin not allowed")
+		return
+	}
 	ticket := r.URL.Query().Get("ticket")
 	if ticket == "" {
 		writeError(w, r, http.StatusUnauthorized, "unauthorized", "WebSocket ticket required")
@@ -78,7 +85,16 @@ func websocketEndpoint(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request)
 		writeError(w, r, http.StatusUnauthorized, "unauthorized", "WebSocket ticket is invalid or expired")
 		return
 	}
-	conn, err := websocket.Accept(w, r, nil)
+	// Origin policy: sameOrigin() pre-check above enforces the same allowlist
+	// as the REST CSRF check (before the ticket is consumed); OriginPatterns
+	// keeps coder/websocket's own origin verification consistent with it.
+	originPatterns := make([]string, 0, len(allowedOrigins))
+	for _, o := range allowedOrigins {
+		if u, err := url.Parse(o); err == nil && u.Host != "" {
+			originPatterns = append(originPatterns, u.Host)
+		}
+	}
+	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: originPatterns})
 	if err != nil {
 		return
 	}

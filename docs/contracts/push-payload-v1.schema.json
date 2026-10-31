@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pulse.example.com/schemas/push-payload-v1.schema.json",
+  "title": "Pulse Web Push payload v1",
+  "description": "JSON body delivered through the Web Push push service to the Pulse service worker. The marshaled JSON is the exact bytes passed to the Web Push protocol (RFC 8291); keep it small - push services cap encrypted messages at ~4096 bytes. Field values are display-oriented plain text (no Markdown). Unknown fields are reserved for additive evolution and MUST be ignored by clients.",
+  "type": "object",
+  "required": ["message_id"],
+  "additionalProperties": true,
+  "properties": {
+    "message_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "UUID of the message that triggered the push. REQUIRED. Two uses on the client: notification click navigates to /inbox/{message_id}, and message_id is used as the notification tag (same-message de-duplication)."
+    },
+    "title": {
+      "type": "string",
+      "minLength": 0,
+      "maxLength": 200,
+      "description": "Notification title. Derived from the message title (which is 1-200 chars, already plain text). Optional; if absent or empty the service worker falls back to the app name 'Pulse'."
+    },
+    "body": {
+      "type": "string",
+      "minLength": 0,
+      "maxLength": 500,
+      "description": "Notification body, plain text. DERIVATION RULE: this is NOT the raw message body. The message body (up to 20000 chars, may contain Markdown) MUST be transformed server-side: strip Markdown syntax, collapse whitespace, truncate to 500 characters. Optional; if the message has no body this field may be omitted."
+    },
+    "priority": {
+      "type": "string",
+      "enum": ["low", "normal", "high", "critical"],
+      "description": "Mirrors the message priority; clients MAY use it for notification importance mapping. Optional."
+    },
+    "channel": {
+      "type": "string",
+      "maxLength": 64,
+      "description": "Channel slug of the message (e.g. 'alerts'); informational. Optional."
+    }
+  }
+}
