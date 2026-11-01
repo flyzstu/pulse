@@ -1,0 +1,108 @@
+# Pulse backend on fly97 k0s — image from coding registry, DB = existing pgsql-17 StatefulSet.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pulse
+  labels:
+    app.kubernetes.io/name: pulse
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: pulse
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: pulse
+    spec:
+      containers:
+        - name: pulse
+          image: coding.fly97.fun:8443/fly97/pulse-server:v0.1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: PULSE_HTTP_ADDR
+              value: ":8080"
+            - name: PULSE_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: pulse-secrets
+                  key: database-url
+            - name: PULSE_SESSION_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: pulse-secrets
+                  key: session-token
+            - name: PULSE_DATA_ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: pulse-secrets
+                  key: data-encryption-key
+            - name: PULSE_VAPID_PUBLIC_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: pulse-secrets
+                  key: vapid-public-key
+            - name: PULSE_VAPID_PRIVATE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: pulse-secrets
+                  key: vapid-private-key
+            - name: PULSE_ALLOWED_ORIGINS
+              valueFrom:
+                secretKeyRef:
+                  name: pulse-secrets
+                  key: allowed-origins
+            - name: PULSE_VAPID_SUBJECT
+              value: mailto:admin@fly97.fun
+            - name: PULSE_MIGRATIONS_DIR
+              value: /app/migrations
+            - name: PULSE_VERSION
+              value: v0.1.0
+            - name: PULSE_LOG_LEVEL
+              value: info
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: "1"
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            # distroless nonroot user is non-numeric; pin the UID so K8s can verify.
+            runAsUser: 65532
+            runAsGroup: 65532
+            capabilities:
+              drop: [ALL]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pulse
+  labels:
+    app.kubernetes.io/name: pulse
+spec:
+  selector:
+    app.kubernetes.io/name: pulse
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+  type: ClusterIP
