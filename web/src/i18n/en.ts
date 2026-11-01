@@ -358,6 +358,7 @@ export const en = {
 
   "auth.checking": "Connecting to Pulse…",
   "auth.unauthenticatedTitle": "Sign-in required",
+  "auth.ssoLogin": "Sign in with SSO",
   "auth.unauthenticatedDesc":
     "Pulse uses a browser session managed by your deployment. Open Pulse from your deployment's entry URL to sign in, then retry.",
   "auth.unreachableTitle": "Pulse server unreachable",

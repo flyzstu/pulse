@@ -78,12 +78,22 @@ function SessionGate() {
               ? t("auth.unreachableDesc", { error: reachabilityError ?? "" })
               : t("auth.unauthenticatedDesc")}
           </p>
-          <button
-            onClick={() => void check()}
-            className="mt-4 inline-flex h-9 items-center rounded-md bg-brand px-4 text-[13.5px] font-medium text-white hover:bg-brand-strong"
-          >
-            {t("common.retry")}
-          </button>
+          <div className="mt-4 flex items-center justify-center gap-2">
+            {!unreachable && (
+              <a
+                href="/__pulse_session"
+                className="inline-flex h-9 items-center rounded-md bg-brand px-4 text-[13.5px] font-medium text-white hover:bg-brand-strong"
+              >
+                {t("auth.ssoLogin")}
+              </a>
+            )}
+            <button
+              onClick={() => void check()}
+              className="inline-flex h-9 items-center rounded-md border border-line px-4 text-[13.5px] font-medium text-ink hover:bg-bg"
+            >
+              {t("common.retry")}
+            </button>
+          </div>
         </div>
       </div>
     );

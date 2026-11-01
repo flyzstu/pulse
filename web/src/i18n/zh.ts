@@ -340,6 +340,7 @@ export const zh: Record<TKey, string> = {
 
   "auth.checking": "正在连接 Pulse…",
   "auth.unauthenticatedTitle": "需要登录",
+  "auth.ssoLogin": "通过 SSO 登录",
   "auth.unauthenticatedDesc": "Pulse 使用由部署方管理的浏览器会话。请从部署的入口地址登录 Pulse，然后重试。",
   "auth.unreachableTitle": "无法连接 Pulse 服务器",
   "auth.unreachableDesc": "请检查网络或配置的 API 地址后重试。({error})",
