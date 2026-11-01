@@ -360,7 +360,7 @@ export const en = {
   "auth.unauthenticatedTitle": "Sign-in required",
   "auth.ssoLogin": "Sign in with SSO",
   "auth.unauthenticatedDesc":
-    "Pulse uses a browser session managed by your deployment. Open Pulse from your deployment's entry URL to sign in, then retry.",
+    "Not signed in. Pulse signs you in automatically through your deployment's SSO; if that did not complete, use the button below.",
   "auth.unreachableTitle": "Pulse server unreachable",
   "auth.unreachableDesc": "Check the network or the configured API base URL, then retry. ({error})",
   "nav.logout": "Sign out",

@@ -62,6 +62,35 @@ function SessionGate() {
 
   if (phase === "unauthenticated" || phase === "unreachable") {
     const unreachable = phase === "unreachable";
+    // SSO edge auth (Authelia): anyone who reaches this gate signed in at the
+    // edge, so bounce through the session bridge automatically. The
+    // sessionStorage flag runs the redirect at most once per tab — if the
+    // bridge still yields no usable session we show the manual screen (SSO
+    // button) instead of looping. Logout keeps the flag set, so signing out
+    // stays on the manual screen; recovery from a revoked session is the
+    // SSO button, never an automatic redirect.
+    let bridgeTried: boolean;
+    try {
+      bridgeTried = window.sessionStorage.getItem("pulse.bridge_tried") === "1";
+    } catch {
+      bridgeTried = false;
+    }
+    if (!unreachable && !bridgeTried) {
+      try {
+        window.sessionStorage.setItem("pulse.bridge_tried", "1");
+      } catch {
+        // ignore
+      }
+      window.location.assign("/__pulse_session");
+      return (
+        <div className="flex h-dvh items-center justify-center bg-bg">
+          <div className="flex items-center gap-2 text-[13.5px] text-ink-secondary">
+            <span className="inline-block size-5 animate-spin rounded-full border-2 border-line-strong border-t-brand" />
+            {t("auth.checking")}
+          </div>
+        </div>
+      );
+    }
     return (
       <div className="flex h-dvh items-center justify-center bg-bg px-6">
         <div className="w-full max-w-sm rounded-xl border border-line bg-surface p-6 text-center shadow-card">
