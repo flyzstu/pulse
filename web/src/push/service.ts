@@ -1,10 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { getVapidPublicKey } from "@/api/push";
-import { getInstallationId } from "@/api/devices";
+import { detectPlatform, getInstallationId, registerDevice } from "@/api/devices";
 import { deletePushSubscription, listPushSubscriptions } from "@/api/push";
 import { queryKeys } from "@/api/hooks";
 import { ensureServiceWorker } from "./sw";
 import { permissionKey } from "./capability";
+import type { PermKey } from "@/types";
 import type { PushSubscriptionPayload } from "@/api/push";
 
 /**
@@ -24,7 +25,18 @@ export function usePushFlow() {
   const qc = useQueryClient();
 
   const subscribe = async (): Promise<{ ok: boolean; reason?: SubscribeFailure }> => {
-    if (permissionKey() !== "granted") {
+    // "default" means the user was never asked: request now. This must run in
+    // the click's user-activation window — subscribePush is a button handler,
+    // which is exactly where browsers allow the permission prompt.
+    let permission = permissionKey();
+    if (permission === "default") {
+      try {
+        permission = (await Notification.requestPermission()) as PermKey;
+      } catch {
+        return { ok: false, reason: "permission" };
+      }
+    }
+    if (permission !== "granted") {
       return { ok: false, reason: "permission" };
     }
     const registration = await ensureServiceWorker();
@@ -39,17 +51,25 @@ export function usePushFlow() {
       return { ok: false, reason: "vapid-unavailable" };
     }
 
-    // The push subscription is bound to the registered device.
+    // The push subscription is bound to the registered device. Register on
+    // demand (idempotent by installation_id) so users who never opened the
+    // Devices page can still subscribe.
+    const installationId = getInstallationId();
     let deviceId: string | null = null;
     try {
       const { listDevices } = await import("@/api/devices");
       const devices = await listDevices();
-      const installationId = getInstallationId();
       deviceId = devices.find((d) => d.installation_id === installationId)?.id ?? null;
+      if (!deviceId) {
+        const created = await registerDevice({
+          installation_id: installationId,
+          name: `Pulse Web · ${detectPlatform()}`,
+          platform: detectPlatform(),
+          user_agent: navigator.userAgent.slice(0, 500),
+        });
+        deviceId = created.id;
+      }
     } catch {
-      deviceId = null;
-    }
-    if (!deviceId) {
       return { ok: false, reason: "device-not-registered" };
     }
 
