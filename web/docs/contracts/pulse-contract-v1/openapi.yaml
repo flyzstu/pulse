@@ -47,6 +47,17 @@ x-error-codes:
     - not_ready                # 503: readiness probe, database unavailable
     - network_error            # client-side transport failure classification
     - invalid_request          # 400: malformed body/params (generic)
+    - invalid_id               # 400: path id not a UUID
+    - invalid_limit            # 400: limit outside [1,100]/[1,500]
+    - invalid_query            # 400: malformed query parameter
+    - invalid_filter           # 400: unknown filter value
+    - invalid_sequence         # 400: sequence not an integer / negative
+    - invalid_source_id        # 400: source_id not a UUID
+    - invalid_starred          # 400: starred not a boolean
+    - invalid_idempotency_key  # 400: missing/malformed Idempotency-Key
+    - invalid_priority         # 400: priority outside the enum
+    - invalid_created_after    # 400: created_after not RFC3339
+    - invalid_created_before   # 400: created_before not RFC3339
   messages:
     - invalid_cursor           # 400: malformed cursor
     - invalid_status           # 422: status value outside the enum

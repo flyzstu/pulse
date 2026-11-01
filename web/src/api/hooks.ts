@@ -70,8 +70,10 @@ export function useStats() {
 /* --------------------------------- messages -------------------------------- */
 
 /**
- * Cursor-paginated message list (contract: opaque cursor bound to its
- * filters; order created_at DESC, id DESC).
+ * Cursor-paginated message list (contract v1.2: the cursor is opaque and NOT
+ * fingerprint-bound to filters; changing filters swaps the queryKey, which
+ * resets pagination — never reuse a cursor across filter sets. Order is
+ * created_at DESC, id DESC, enforced server-side).
  */
 export function useMessagesPage(params: MessageListParams) {
   return useInfiniteQuery({

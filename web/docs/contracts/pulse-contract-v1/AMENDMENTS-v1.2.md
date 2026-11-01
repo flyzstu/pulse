@@ -58,6 +58,8 @@ v1.2 的唯一目标：**把契约与参考实现（pulse-server Go 后端，已
 
 **状态转移语义澄清**：`422 invalid_status` 是格式校验（status 值不在 unread/read/archived 内）；`409 invalid_transition` 是状态机校验（值合法但转移被禁止，如 `read → archived` 以外的 archived 变更路径）。两者并存，语义不同。
 
+**参数级 400 细分码**（审计补录，代码审计时对照实现逐一核实）：`invalid_id` / `invalid_limit` / `invalid_query` / `invalid_filter` / `invalid_sequence` / `invalid_source_id` / `invalid_starred` / `invalid_idempotency_key` / `invalid_priority` / `invalid_created_after` / `invalid_created_before` —— 均为请求参数格式校验失败，语义见 openapi.yaml `x-error-codes` 注释；客户端统一按 400 通用校验错误处理即可，不建议逐码分支。
+
 **响应封套补充**（v1.1 未写、后端一直如此返回）：`error.request_id`（UUID）为必填字段，客户端上报故障时必须携带。
 
 ## 3. WebSocket ticket TTL：60 秒 `[FROZEN]`
