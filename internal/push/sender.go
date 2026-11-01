@@ -2,14 +2,22 @@ package push
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/tls"
+	"encoding/base64"
 	"errors"
+	"fmt"
+	"io"
+	"math/big"
 	"net"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	webpush "github.com/SherClockHolmes/webpush-go"
+	"github.com/golang-jwt/jwt/v5"
 )
 
 func ValidateEndpoint(ctx context.Context, raw string) error {
@@ -33,12 +41,23 @@ func sendWith(ctx context.Context, endpoint, p256dh, auth, payload, subject, pub
 	if port != "443" {
 		return errors.New("nonstandard HTTPS ports are not allowed")
 	}
-	transport := &http.Transport{
-		TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, ServerName: u.Hostname()},
-		DialContext:     pinnedDialer(addresses, port, dial),
+	// webpush-go's own VAPID JWT is rejected by Apple (403 BadJwtToken) while
+	// accepted by Mozilla; sign the Authorization header ourselves per RFC
+	// 8292 (mirrors the web-push-libs/web-push reference implementation) and
+	// override whatever the library generates via the transport.
+	authHeader, err := vapidAuthorizationHeader(endpoint, subject, publicKey, privateKey, time.Now())
+	if err != nil {
+		return fmt.Errorf("build vapid authorization: %w", err)
+	}
+	transport := &vapidTransport{
+		auth: authHeader,
+		base: &http.Transport{
+			TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, ServerName: u.Hostname()},
+			DialContext:     pinnedDialer(addresses, port, dial),
+		},
 	}
 	client := newHTTPClient(transport)
-	defer transport.CloseIdleConnections()
+	defer transport.base.CloseIdleConnections()
 	subscription := &webpush.Subscription{Endpoint: endpoint, Keys: webpush.Keys{P256dh: p256dh, Auth: auth}}
 	response, err := webpush.SendNotificationWithContext(ctx, []byte(payload), subscription, &webpush.Options{Subscriber: subject, VAPIDPublicKey: publicKey, VAPIDPrivateKey: privateKey, HTTPClient: client})
 	if err != nil {
@@ -49,9 +68,54 @@ func sendWith(ctx context.Context, endpoint, p256dh, auth, payload, subject, pub
 		return errors.New("subscription expired")
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return errors.New("push service rejected notification")
+		body, _ := io.ReadAll(io.LimitReader(response.Body, 512))
+		return fmt.Errorf("push service rejected notification (HTTP %d): %s", response.StatusCode, strings.TrimSpace(string(body)))
 	}
 	return nil
+}
+
+// vapidAuthorizationHeader builds the RFC 8292 Authorization value
+// ("vapid t=<JWT>, k=<public key>") with the same JWT shape as the
+// web-push-libs/web-push reference: ES256, aud = endpoint origin,
+// exp = now+12h, sub = mailto/contact URI.
+func vapidAuthorizationHeader(endpoint, subject, publicKey, privateKey string, now time.Time) (string, error) {
+	u, err := url.Parse(endpoint)
+	if err != nil {
+		return "", err
+	}
+	if !strings.HasPrefix(subject, "mailto:") && !strings.HasPrefix(subject, "https:") {
+		subject = "mailto:" + subject
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(privateKey)
+	if err != nil {
+		return "", fmt.Errorf("decode vapid private key: %w", err)
+	}
+	curve := elliptic.P256()
+	priv := &ecdsa.PrivateKey{PublicKey: ecdsa.PublicKey{Curve: curve}, D: new(big.Int).SetBytes(raw)}
+	priv.X, priv.Y = curve.ScalarMult(curve.Params().Gx, curve.Params().Gy, raw)
+	token := jwt.NewWithClaims(jwt.SigningMethodES256, jwt.MapClaims{
+		"aud": u.Scheme + "://" + u.Host,
+		"exp": now.Add(12 * time.Hour).Unix(),
+		"sub": subject,
+	})
+	signed, err := token.SignedString(priv)
+	if err != nil {
+		return "", err
+	}
+	return "vapid t=" + signed + ", k=" + publicKey, nil
+}
+
+// vapidTransport overrides the Authorization header webpush-go generates
+// (403 BadJwtToken on Apple's push service) with a spec-conforming one.
+type vapidTransport struct {
+	base *http.Transport
+	auth string
+}
+
+func (t *vapidTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	clone := req.Clone(req.Context())
+	clone.Header.Set("Authorization", t.auth)
+	return t.base.RoundTrip(clone)
 }
 
 type lookupIPFunc func(context.Context, string) ([]net.IPAddr, error)

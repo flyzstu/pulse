@@ -2,11 +2,16 @@ package push
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"encoding/base64"
 	"io"
 	"net"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestAllowedPublicIP(t *testing.T) {
@@ -69,6 +74,44 @@ type redirectRoundTripper struct{ calls int }
 func (r *redirectRoundTripper) RoundTrip(*http.Request) (*http.Response, error) {
 	r.calls++
 	return &http.Response{StatusCode: http.StatusTemporaryRedirect, Header: http.Header{"Location": []string{"https://attacker.invalid/"}}, Body: io.NopCloser(strings.NewReader("redirect")), Request: nil}, nil
+}
+
+func TestVapidAuthorizationHeaderMatchesReferenceShape(t *testing.T) {
+	curve := elliptic.P256()
+	priv, err := ecdsa.GenerateKey(curve, rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := make([]byte, 32)
+	priv.D.FillBytes(d)
+	pub := elliptic.Marshal(curve, priv.X, priv.Y)
+	pubB64 := base64.RawURLEncoding.EncodeToString(pub)
+	privB64 := base64.RawURLEncoding.EncodeToString(d)
+
+	now := time.Unix(1_700_000_000, 0)
+	header, err := vapidAuthorizationHeader("https://web.push.apple.com/abc", "admin@fly97.fun", pubB64, privB64, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const prefix = "vapid t="
+	if !strings.HasPrefix(header, prefix) || !strings.Contains(header, ", k="+pubB64) {
+		t.Fatalf("header shape mismatch: %s", header[:min(len(header), 40)])
+	}
+	jwtPart := strings.TrimSuffix(strings.TrimPrefix(header, prefix), ", k="+pubB64)
+	segments := strings.Split(jwtPart, ".")
+	if len(segments) != 3 {
+		t.Fatalf("JWT segments = %d, want 3", len(segments))
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(segments[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	claims := string(payload)
+	for _, want := range []string{`"aud":"https://web.push.apple.com"`, `"sub":"mailto:admin@fly97.fun"`, `"exp":1700043200`} {
+		if !strings.Contains(claims, want) {
+			t.Fatalf("claims missing %s: %s", want, claims)
+		}
+	}
 }
 
 func TestPushHTTPClientDoesNotFollowRedirects(t *testing.T) {
