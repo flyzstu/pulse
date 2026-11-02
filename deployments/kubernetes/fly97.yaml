@@ -14,6 +14,11 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/name: pulse
+        # node-proxy-controller (sb-proxy) watches THIS LABEL: proxied pods
+        # egress via the transparent proxy, letting the push sender reach
+        # services blocked from plain pod egress (fcm.googleapis.com).
+        # Same opt-in as dsh/nanorouter. (An annotation does NOT work.)
+        proxy.example.com/enabled: "true"
     spec:
       containers:
         - name: pulse
