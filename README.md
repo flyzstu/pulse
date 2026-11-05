@@ -1,116 +1,133 @@
-# Pulse Backend
+# Pulse 后端服务 (pulse-server)
 
-Pulse is a single-user notification hub backend. The REST and WebSocket contracts in `docs/contracts/` are authoritative. The service is a Go modular monolith backed only by PostgreSQL.
+> 个人通知中心与事件路由器后端服务。基于 Go (Chi + pgx) 单体模块化架构设计，仅依赖 PostgreSQL。
 
-## Architecture
+Authoritative 接口契约定义于 `docs/contracts/`，完整开发者调用文档见 `wiki/API.md`。
 
-A single Go binary (Chi + pgx) in front of a single PostgreSQL instance. Business mutations and their outbox events commit in the same PostgreSQL transaction; a background worker delivers events to WebSocket clients and Web Push subscriptions, applies retry backoff, and prunes expired data.
+---
 
-| Package | Responsibility |
+## 核心架构设计
+
+单进程 Go 服务部署在 PostgreSQL 之上。所有业务状态变更及其关联的 Outbox 领域事件均在**同一个数据库事务**中提交；后台调度 Worker 异步并行派发任务至 WebSocket 实时客户端、浏览器 Web Push 以及外部通知渠道（Bark / ntfy / Webhook），并执行指数退避重试和过期事件数据裁剪。
+
+```
+[ 消息生产 POST /api/v1/messages ]
+  │
+  ├── 1. 事务写入 (messages + outbox_events)
+  │
+  ├── 2. 路由判定 (定向 devices 优先，缺省走 channel 订阅匹配)
+  │
+  └── 3. 异步调度 Worker (FOR UPDATE SKIP LOCKED)
+        ├── Web Push (VAPID / RFC 8292 自签)
+        ├── iOS Bark (Critical Alert 强提醒 / 持续响铃 30s)
+        ├── ntfy 外部通道 (Topic 订阅)
+        └── 自定义 Webhook 转发
+```
+
+### 目录与包职责
+
+| 模块目录 | 核心职责 |
 |---|---|
-| `cmd/pulse` | Entrypoint: config load, migrations, HTTP server + worker startup, graceful shutdown |
-| `internal/app` | Environment configuration with startup validation |
-| `internal/database` | pgx connection pool and golang-migrate runner |
-| `internal/httpapi` | REST/WS handlers and middleware: request IDs, panic recovery, access logging, Prometheus metrics, source/session auth, CSRF |
-| `internal/service` | Domain logic: sessions, source authentication, event log with replay and watermarks |
-| `internal/outbox` | Transactional outbox inserts on the global event sequence |
-| `internal/worker` | Outbox and delivery processing: `FOR UPDATE SKIP LOCKED` claims, retry backoff, expired-subscription and retention cleanup |
-| `internal/push` | Web Push (VAPID) sender |
-| `internal/security` | At-rest encryption for push subscription keys |
-| `migrations/` | golang-migrate SQL files, shipped inside the container image |
+| `cmd/pulse` | 程序入口：配置加载、数据库迁移执行、HTTP 服务与 Worker 调度器启动、优雅停机 |
+| `internal/app` | 环境变量配置解析与启动前严格校验 |
+| `internal/database` | pgx 连接池初始化与 golang-migrate 迁移执行器 |
+| `internal/httpapi` | REST/WS 路由处理器与中间件：请求 ID 追踪、Panic 恢复、访问日志、Prometheus 指标、来源 API Key 鉴权、Cookie 会话管理与 CSRF 双提交校验 |
+| `internal/service` | 领域业务逻辑：会话管理、来源身份鉴权、事件流回放与全局水印 |
+| `internal/outbox` | 基于全局单调自增 Sequence 的事务性发件箱写入 |
+| `internal/worker` | 发件箱消费与投递调度：`FOR UPDATE SKIP LOCKED` 并发抢占、多通道发送、失败重试、过期订阅与数据裁剪 |
+| `internal/push` | 多渠道输出插件：Web Push 发送器、Bark 关键提醒客户端、ntfy 客户端、通用 Webhook 发送器 |
+| `internal/security` | 静态数据加密（基于 AES-GCM 保护订阅密钥及敏感凭证） |
+| `migrations/` | 数据库 SQL 迁移文件，随容器镜像一同打包分发 |
+| `wiki/` | 详尽开发者与集成 API 调用手册（包含 Python/Shell/GitHub Actions 接入示例） |
 
-## Implementation status
+---
 
-- **Phase 1 — infrastructure:** Go/Chi server, validated environment config, pgx pool, golang-migrate, slog request logging, request IDs, Prometheus, health/readiness, graceful shutdown, Docker Compose, multi-stage image, and Kubernetes manifests.
-- **Phase 2 — schema:** sources, hashed API keys, channels, global-state messages, idempotency snapshots, devices, encrypted push-key columns, delivery attempts, outbox with global sequence, settings, sessions, one-time WS tickets, and event-retention watermark migrations.
-- **Phase 3 — REST:** contract route groups, source-key-only ingestion, cookie session management, CSRF checks, messages and cursor listing, sources, channels, devices, push subscriptions, settings, event replay, and WS ticket issuance.
-- **Phase 4 — outbox:** state-changing message/source/device/delivery operations write events in the same PostgreSQL transaction; worker uses `FOR UPDATE SKIP LOCKED`, PostgreSQL notifications, delivery claims/retries, and 30-day event retention.
-- **Phase 5 — WebSocket:** one-time 60-second tickets, `/api/v1/ws?ticket=...`, schema-shaped control frames, resume/replay, channel filters, and polling from durable event history.
-- **Phase 6 — Web Push:** VAPID sender, HTTPS-only endpoint validation with DNS address pinning and no redirects, encrypted subscription keys, retries, and expired-subscription cleanup.
+## 核心演进与能力体系 (v0.2.0)
 
-Go unit/contract tests and opt-in PostgreSQL integration tests cover concurrent idempotency and source scoping, global read/star state, soft deletion, sequence gaps, retention/replay races, outbox rollback and sequence-lock ordering, committed-event worker processing, 250-event WebSocket resume paging, and single-use tickets. The integration suite is skipped unless the explicit `PULSE_TEST_DATABASE_URL` points to a database whose name contains `test`; it never falls back to the application database URL. Process-level worker crash/restart, concurrent WebSocket stream replacement, and an external Push provider delivery are not yet covered.
+1. **多通道并发扇出与定向投递**：
+   - 支持向特定目标设备（`devices: ["iphone-main"]`）精准定向投递；
+   - 缺省按频道订阅（Pub/Sub）广播，支持每台设备配置独立的 `min_priority` 提醒级别；
+   - 覆盖 Web Push、Bark（绕过静音模式循环响铃 30 秒）、ntfy 及自定义 Webhook。
+2. **设备全局唯一标识与趣味别名**：
+   - 每台设备在系统内拥有系统 UUID 与全局唯一 `identifier`（正则 `^[a-z0-9][a-z0-9_-]{0,63}$`）；
+   - 新设备首次接入自动分配趣味组合名称（如 `iPhone · swift-falcon`），支持用户随时修改并锁定防覆盖。
+3. **事务发件箱与幂等保证**：
+   - 消息生产强制要求 `Idempotency-Key`，天然免疫网络抖动重复发送；
+   - 全局 monotonic `BIGINT` 序列，实时 WebSocket 与事件流按游标断点续传。
+4. **安全加固**：
+   - 外部消息生产仅认 Source Bearer Key，明文仅展示一次，服务端仅存 SHA-256 哈希；
+   - 仪表盘全流程双提交 CSRF 校验（Origin 来源 + SameSite Cookie + X-CSRF-Token）；
+   - Web Push 端点严格 SSRF 防护（拦截私网与环回地址，锁定 DNS 校验）。
 
-Run the DB integration suite against a dedicated disposable database:
+---
 
-```sh
+## 环境变量配置
+
+| 变量名 | 必填 | 默认值 | 说明 |
+|---|:---:|---|---|
+| `PULSE_HTTP_ADDR` | 否 | `:8080` | HTTP 监听端口与地址 |
+| `PULSE_DATABASE_URL` | **是** | — | PostgreSQL 连接串 (`postgres://user:pass@host:5432/dbname`) |
+| `PULSE_MIGRATIONS_DIR` | 否 | `migrations` | SQL 迁移文件目录路径 |
+| `PULSE_VERSION` | 否 | `v0.2.0` | 健康检查与状态接口上报的版本号 |
+| `PULSE_LOG_LEVEL` | 否 | `info` | 日志级别：`debug` / `info` / `warn` / `error` |
+| `PULSE_ALLOWED_ORIGINS` | 否 | — | 附加跨域白名单（逗号分隔，如本地开发 `http://localhost:5173`） |
+| `PULSE_SESSION_TOKEN` | 否 | — | 控制台初始 Bootstrap 会话密钥（存哈希一次性初始化） |
+| `PULSE_DATA_ENCRYPTION_KEY` | 推送必填 | — | 至少 32 字符，用于加密存储 Web Push 凭据 |
+| `PULSE_VAPID_PUBLIC_KEY` | 推送必填 | — | Web Push VAPID 公钥 |
+| `PULSE_VAPID_PRIVATE_KEY` | 推送必填 | — | Web Push VAPID 私钥（严禁外泄） |
+| `PULSE_VAPID_SUBJECT` | 否 | `mailto:admin@example.com` | VAPID 联系人 Subject |
+| `PULSE_SHUTDOWN_TIMEOUT_SECONDS` | 否 | `10` | 优雅停机超时时间 (1–300 秒) |
+
+---
+
+## 本地开发与测试
+
+环境要求：Go 1.26+，Docker & Docker Compose。
+
+```bash
+# 1. 复制环境变量模板并填入配置
+cp .env.example .env
+
+# 2. 启动本地 PostgreSQL 与服务
+docker compose up --build
+
+# 3. 运行单元测试
+go test ./...
+
+# 4. 运行集成测试（需要独立测试数据库）
 POSTGRES_DB=pulse_test POSTGRES_PASSWORD=pulse-test-only POSTGRES_PORT=15432 docker compose -p pulse-test up -d postgres
 PULSE_TEST_DATABASE_URL='postgres://pulse:pulse-test-only@localhost:15432/pulse_test?sslmode=disable' go test ./internal/integration -count=1 -v
 POSTGRES_DB=pulse_test POSTGRES_PASSWORD=pulse-test-only POSTGRES_PORT=15432 docker compose -p pulse-test down -v
 ```
 
-`down -v` removes only the dedicated `pulse-test` Compose project volume; do not use this command with a non-test project name.
+---
 
-## Local development
+## API 快速调用示例
 
-Requirements: Go 1.26+ and Docker Compose.
+发送一条消息（支持定向指定设备）：
 
-```sh
-cp .env.example .env
-# Set PULSE_SESSION_TOKEN and a random PULSE_DATA_ENCRYPTION_KEY (at least 32 characters).
-docker compose up --build
-```
-
-The API listens on `http://localhost:8080`; `/healthz` is liveness, `/readyz` checks PostgreSQL, and `/metrics` exposes Prometheus metrics. For local HTTP development, Secure cookies require HTTPS; terminate TLS locally or use a trusted HTTPS reverse proxy.
-
-`PULSE_SESSION_TOKEN` is a bootstrap token, not a login endpoint. It is stored as a hash and creates a session once; logout revokes it and application restarts do not reactivate it. Change the configured token to issue a replacement session. Never expose it in logs or source control.
-
-## Configuration
-
-| Variable | Required | Default | Purpose |
-|---|---:|---|---|
-| `PULSE_HTTP_ADDR` | no | `:8080` | HTTP listen address |
-| `PULSE_DATABASE_URL` | yes | — | PostgreSQL connection URL |
-| `PULSE_MIGRATIONS_DIR` | no | `migrations` | golang-migrate SQL migration directory |
-| `PULSE_VERSION` | no | `dev` | Version reported by health endpoints |
-| `PULSE_LOG_LEVEL` | no | `info` | `debug`, `info`, `warn`, or `error` |
-| `PULSE_ALLOWED_ORIGINS` | no | — | Comma-separated extra browser origins (e.g. a local Vite dev proxy); normalized to `scheme://host` |
-| `PULSE_SESSION_TOKEN` | no | — | Bootstrap dashboard session token |
-| `PULSE_DATA_ENCRYPTION_KEY` | required for push subscriptions | — | At least 32 characters; encrypts subscription keys at rest |
-| `PULSE_VAPID_PUBLIC_KEY` | required for browser Push | — | VAPID public key |
-| `PULSE_VAPID_PRIVATE_KEY` | required for browser Push | — | VAPID private key; keep secret |
-| `PULSE_VAPID_SUBJECT` | no | `mailto:admin@example.com` | VAPID contact subject |
-| `PULSE_SHUTDOWN_TIMEOUT_SECONDS` | no | `10` | Graceful shutdown timeout (1–300) |
-
-## API overview
-
-Two authentication models (details frozen in `docs/contracts/README.md`):
-
-- **Source ingestion** — `POST /api/v1/messages` authenticates with a source-scoped Bearer API key plus a required `Idempotency-Key` header. The source identity is derived from the key and never accepted from the body. Reusing a key idempotently returns the original result; reusing it with a different request returns 409.
-- **Dashboard** — all remaining `/api/v1` routes require the HttpOnly session cookie (bootstrapped from `PULSE_SESSION_TOKEN`) with CSRF protection on state-changing requests.
-
-| Area | Routes |
-|---|---|
-| Ingestion | `POST /api/v1/messages` |
-| WebSocket | `GET /api/v1/ws?ticket=...` — one-time 60 s ticket from `POST /api/v1/ws-ticket` |
-| Session | `GET /api/v1/session`, `DELETE /api/v1/session` |
-| Messages | `GET /api/v1/messages`, `GET/PATCH/DELETE /api/v1/messages/{id}` |
-| Stats / events | `GET /api/v1/stats`, `GET /api/v1/events` (replay) |
-| Sources | `GET/POST /api/v1/sources`, `GET/PATCH/DELETE /api/v1/sources/{id}`, `POST /api/v1/sources/{id}/rotate-key` |
-| Channels | `GET/POST /api/v1/channels`, `PATCH/DELETE /api/v1/channels/{id}` |
-| Devices | `GET /api/v1/devices`, `POST /api/v1/devices/register`, `DELETE /api/v1/devices/{id}` |
-| Web Push | `GET /api/v1/push/vapid-public-key`, `GET/POST /api/v1/push/subscriptions`, `DELETE /api/v1/push/subscriptions/{id}` |
-| Settings | `GET/PATCH /api/v1/settings` |
-| Ops | `/healthz` (liveness), `/readyz` (PostgreSQL check), `/metrics` (Prometheus) |
-
-Ingestion example:
-
-```sh
+```bash
 curl -X POST http://localhost:8080/api/v1/messages \
-  -H "Authorization: Bearer <source-api-key>" \
+  -H "Authorization: Bearer <SOURCE_KEY>" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
-  -d '{"title":"Deploy finished","body":"v1.2.3 is live","channel":"deploys","priority":"normal"}'
+  -d '{
+    "title": "备份完成",
+    "body": "全量备份完成，共耗时 42 秒。",
+    "channel": "deploys",
+    "priority": "normal",
+    "devices": ["iphone-main"]
+  }'
 ```
 
-Message fields: `title` (required), `body`, `channel` (default `general`), `priority` (`low`/`normal`/`high`/`critical`), `dedup_key`, `payload` (arbitrary JSON object).
+详尽的接口调用手册请查阅：**[wiki/API.md](wiki/API.md)**。
 
-## Kubernetes
+---
 
-Create a `pulse` Secret containing `database-url`, `session-token`, `data-encryption-key`, `vapid-public-key`, and `vapid-private-key`, then apply `deployments/kubernetes/base`. PostgreSQL is deployed and managed separately. Configure the image tag and Secret values for the cluster. WebSocket ticket query values must be redacted from ingress/access logs.
+## 契约与规范文件
 
-## Contract files
-
-- `docs/contracts/openapi.yaml` — Pulse v1 REST API, with the agreed WS handshake path supplement.
-- `docs/contracts/websocket-v1.schema.json` — Pulse v1 WebSocket frames.
-- `docs/contracts/README.md` — frozen decisions and protocol rules.
-- `wiki/API.md` — Complete developer & integration API documentation (v0.2.0).
+- `docs/contracts/openapi.yaml` — Pulse v0.2.0 REST API 权威规范 (OpenAPI 3.1)
+- `docs/contracts/AMENDMENTS-v0.2.0.md` — v0.2.0 增补修订备忘
+- `docs/contracts/websocket-v1.schema.json` — WebSocket 控制与事件帧 JSON Schema
+- `docs/contracts/README.md` — 协议决策与核心约定
+- `wiki/API.md` — 完整开发者接入指南与多语言代码示例
