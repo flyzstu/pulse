@@ -32,9 +32,18 @@ type delivery struct {
 	ID             uuid.UUID
 	MessageID      *uuid.UUID
 	SubscriptionID *uuid.UUID
+	TargetID       *uuid.UUID
+	DeviceID       *uuid.UUID
+	TargetType     *string
+	TargetConfig   []byte
 	Endpoint       string
 	P256DH         string
 	Auth           string
+	Title          string
+	Body           *string
+	Priority       string
+	ChannelSlug    string
+	MessagePayload map[string]any
 	Payload        []byte
 }
 
@@ -134,21 +143,42 @@ func (w *Worker) processDeliveries(ctx context.Context) error {
 	for _, item := range batch {
 		var resultErr error
 		status := 0
-		if w.vapidPublic == "" || w.vapidPrivate == "" {
-			resultErr = errors.New("VAPID keys are not configured")
-		} else {
-			p256dh, decryptErr := security.Decrypt(w.dataEncryptionKey, item.P256DH)
-			if decryptErr != nil {
-				resultErr = errors.New("unable to decrypt push subscription")
+		bodyStr := ""
+		if item.Body != nil {
+			bodyStr = *item.Body
+		}
+
+		if item.TargetID != nil && item.TargetType != nil {
+			switch *item.TargetType {
+			case "bark":
+				resultErr = push.SendBark(ctx, item.TargetConfig, item.Title, bodyStr, item.Priority, item.ChannelSlug)
+			case "ntfy":
+				resultErr = push.SendNtfy(ctx, item.TargetConfig, item.Title, bodyStr, item.Priority, item.ChannelSlug)
+			case "webhook":
+				resultErr = push.SendWebhook(ctx, item.TargetConfig, item.Title, bodyStr, item.Priority, item.ChannelSlug, item.MessagePayload)
+			default:
+				resultErr = errors.New("unsupported delivery target type: " + *item.TargetType)
+			}
+			if resultErr == nil {
+				status = 200
+			}
+		} else if item.SubscriptionID != nil {
+			if w.vapidPublic == "" || w.vapidPrivate == "" {
+				resultErr = errors.New("VAPID keys are not configured")
 			} else {
-				auth, decryptErr := security.Decrypt(w.dataEncryptionKey, item.Auth)
+				p256dh, decryptErr := security.Decrypt(w.dataEncryptionKey, item.P256DH)
 				if decryptErr != nil {
 					resultErr = errors.New("unable to decrypt push subscription")
 				} else {
-					responseErr := push.Send(ctx, item.Endpoint, p256dh, auth, string(item.Payload), w.vapidSubject, w.vapidPublic, w.vapidPrivate)
-					resultErr = responseErr
-					if responseErr == nil {
-						status = 201
+					auth, decryptErr := security.Decrypt(w.dataEncryptionKey, item.Auth)
+					if decryptErr != nil {
+						resultErr = errors.New("unable to decrypt push subscription")
+					} else {
+						responseErr := push.Send(ctx, item.Endpoint, p256dh, auth, string(item.Payload), w.vapidSubject, w.vapidPublic, w.vapidPrivate)
+						resultErr = responseErr
+						if responseErr == nil {
+							status = 201
+						}
 					}
 				}
 			}
@@ -212,30 +242,49 @@ func (w *Worker) claimDeliveries(ctx context.Context, limit int) ([]delivery, er
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	rows, err := tx.Query(ctx, `SELECT d.id,d.message_id,d.subscription_id,p.endpoint,p.p256dh,p.auth,m.title,m.body,m.priority,c.slug FROM delivery_attempts d JOIN push_subscriptions p ON p.id=d.subscription_id JOIN messages m ON m.id=d.message_id JOIN channels c ON c.id=m.channel_id WHERE d.status='pending' AND d.next_attempt_at<=now() AND (d.claimed_until IS NULL OR d.claimed_until<now()) AND p.disabled_at IS NULL AND m.deleted_at IS NULL ORDER BY d.created_at LIMIT $1 FOR UPDATE OF d SKIP LOCKED`, limit)
+	rows, err := tx.Query(ctx, `SELECT d.id, d.message_id, d.subscription_id, d.target_id, d.device_id,
+		COALESCE(p.endpoint, ''), COALESCE(p.p256dh, ''), COALESCE(p.auth, ''),
+		COALESCE(t.type, dev.delivery_type, ''), COALESCE(t.config, dev.delivery_config, '{}'::jsonb),
+		m.title, m.body, m.priority, m.payload, c.slug
+		FROM delivery_attempts d
+		JOIN messages m ON m.id=d.message_id
+		JOIN channels c ON c.id=m.channel_id
+		LEFT JOIN push_subscriptions p ON p.id=d.subscription_id
+		LEFT JOIN delivery_targets t ON t.id=d.target_id
+		LEFT JOIN devices dev ON dev.id=d.device_id
+		WHERE d.status='pending' AND d.next_attempt_at<=now() AND (d.claimed_until IS NULL OR d.claimed_until<now())
+		  AND (d.subscription_id IS NULL OR p.disabled_at IS NULL)
+		  AND (d.target_id IS NULL OR t.enabled)
+		  AND (d.device_id IS NULL OR dev.enabled)
+		  AND m.deleted_at IS NULL
+		ORDER BY d.created_at LIMIT $1 FOR UPDATE OF d SKIP LOCKED`, limit)
 	if err != nil {
 		return nil, err
 	}
+	defer rows.Close()
 	batch := []delivery{}
 	for rows.Next() {
 		var item delivery
-		var title string
-		var body *string
-		var priority, channelSlug string
-		if err := rows.Scan(&item.ID, &item.MessageID, &item.SubscriptionID, &item.Endpoint, &item.P256DH, &item.Auth, &title, &body, &priority, &channelSlug); err != nil {
-			rows.Close()
+		var rawPayload []byte
+		if err := rows.Scan(&item.ID, &item.MessageID, &item.SubscriptionID, &item.TargetID, &item.DeviceID,
+			&item.Endpoint, &item.P256DH, &item.Auth,
+			&item.TargetType, &item.TargetConfig,
+			&item.Title, &item.Body, &item.Priority, &rawPayload, &item.ChannelSlug); err != nil {
 			return nil, err
 		}
 		if item.MessageID == nil {
-			rows.Close()
 			return nil, errors.New("delivery attempt has no message id")
 		}
-		payload, err := marshalPushPayload(pushMessage{ID: *item.MessageID, Title: title, Body: body, Priority: priority, Channel: channelSlug})
-		if err != nil {
-			rows.Close()
-			return nil, fmt.Errorf("marshal push payload: %w", err)
+		if len(rawPayload) > 0 {
+			_ = json.Unmarshal(rawPayload, &item.MessagePayload)
 		}
-		item.Payload = payload
+		if item.SubscriptionID != nil {
+			payload, err := marshalPushPayload(pushMessage{ID: *item.MessageID, Title: item.Title, Body: item.Body, Priority: item.Priority, Channel: item.ChannelSlug})
+			if err != nil {
+				return nil, fmt.Errorf("marshal push payload: %w", err)
+			}
+			item.Payload = payload
+		}
 		batch = append(batch, item)
 	}
 	rows.Close()

@@ -1,0 +1,85 @@
+package push
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+)
+
+type NtfyConfig struct {
+	Server string `json:"server"`
+	Topic  string `json:"topic"`
+	Token  string `json:"token"`
+}
+
+func SendNtfy(ctx context.Context, configJSON []byte, title, body, priority, channel string) error {
+	var cfg NtfyConfig
+	if err := json.Unmarshal(configJSON, &cfg); err != nil {
+		return fmt.Errorf("invalid ntfy config: %w", err)
+	}
+	cfg.Topic = strings.TrimSpace(cfg.Topic)
+	if cfg.Topic == "" {
+		return errors.New("ntfy topic is required")
+	}
+	server := strings.TrimRight(strings.TrimSpace(cfg.Server), "/")
+	if server == "" {
+		server = "https://ntfy.sh"
+	}
+
+	priorityInt := 3
+	tags := []string{"bell", "pulse", channel}
+	switch priority {
+	case "critical":
+		priorityInt = 5
+		tags = []string{"rotating_light", "pulse", channel}
+	case "high":
+		priorityInt = 4
+		tags = []string{"warning", "pulse", channel}
+	case "low":
+		priorityInt = 2
+		tags = []string{"sound_low", "pulse", channel}
+	}
+
+	payload := map[string]any{
+		"topic":    cfg.Topic,
+		"title":    title,
+		"message":  body,
+		"priority": priorityInt,
+		"tags":     tags,
+	}
+
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+
+	targetURL := server
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(data))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if strings.TrimSpace(cfg.Token) != "" {
+		req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(cfg.Token))
+	}
+
+	client := &http.Client{Timeout: 10 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return fmt.Errorf("ntfy request failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+		return fmt.Errorf("ntfy rejected (HTTP %d): %s", resp.StatusCode, strings.TrimSpace(string(respBody)))
+	}
+
+	return nil
+}

@@ -1,0 +1,115 @@
+package push
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+func TestSendBark(t *testing.T) {
+	var receivedBody map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/push" {
+			t.Errorf("expected /push, got %s", r.URL.Path)
+		}
+		_ = json.NewDecoder(r.Body).Decode(&receivedBody)
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"code": 200, "message": "success"})
+	}))
+	defer server.Close()
+
+	cfg := map[string]any{
+		"server":     server.URL,
+		"device_key": "test_device_key",
+		"call":       true,
+		"volume":     10,
+	}
+	cfgBytes, _ := json.Marshal(cfg)
+
+	err := SendBark(context.Background(), cfgBytes, "Critical Alert", "Database is down", "critical", "alerts")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if receivedBody["device_key"] != "test_device_key" {
+		t.Errorf("expected device_key test_device_key, got %v", receivedBody["device_key"])
+	}
+	if receivedBody["level"] != "critical" {
+		t.Errorf("expected level critical, got %v", receivedBody["level"])
+	}
+	if receivedBody["call"] != "1" {
+		t.Errorf("expected call 1, got %v", receivedBody["call"])
+	}
+	if receivedBody["volume"] != float64(10) {
+		t.Errorf("expected volume 10, got %v", receivedBody["volume"])
+	}
+}
+
+func TestSendNtfy(t *testing.T) {
+	var receivedBody map[string]any
+	var authHeader string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		authHeader = r.Header.Get("Authorization")
+		_ = json.NewDecoder(r.Body).Decode(&receivedBody)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"id":"123","time":123456789}`))
+	}))
+	defer server.Close()
+
+	cfg := map[string]any{
+		"server": server.URL,
+		"topic":  "my-alerts",
+		"token":  "tk_secret123",
+	}
+	cfgBytes, _ := json.Marshal(cfg)
+
+	err := SendNtfy(context.Background(), cfgBytes, "High Warning", "Memory 90%", "high", "general")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if authHeader != "Bearer tk_secret123" {
+		t.Errorf("expected Bearer token, got %s", authHeader)
+	}
+	if receivedBody["topic"] != "my-alerts" {
+		t.Errorf("expected topic my-alerts, got %v", receivedBody["topic"])
+	}
+	if receivedBody["priority"] != float64(4) {
+		t.Errorf("expected priority 4, got %v", receivedBody["priority"])
+	}
+}
+
+func TestSendWebhook(t *testing.T) {
+	var receivedBody map[string]any
+	var customHeader string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		customHeader = r.Header.Get("X-Custom-Secret")
+		_ = json.NewDecoder(r.Body).Decode(&receivedBody)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer server.Close()
+
+	cfg := map[string]any{
+		"url": server.URL,
+		"headers": map[string]string{
+			"X-Custom-Secret": "secret_abc",
+		},
+	}
+	cfgBytes, _ := json.Marshal(cfg)
+
+	err := SendWebhook(context.Background(), cfgBytes, "Task Done", "Worker finished", "normal", "tasks", map[string]any{"task_id": 42})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if customHeader != "secret_abc" {
+		t.Errorf("expected custom header secret_abc, got %s", customHeader)
+	}
+	msg, ok := receivedBody["message"].(map[string]any)
+	if !ok || msg["title"] != "Task Done" {
+		t.Errorf("expected message.title Task Done, got %v", receivedBody)
+	}
+}

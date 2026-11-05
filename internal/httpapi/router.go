@@ -66,6 +66,7 @@ func NewRouter(version string, db *pgxpool.Pool, vapidPublicKey, dataEncryptionK
 		dashboard.Patch("/messages/{message_id}", func(w http.ResponseWriter, r *http.Request) { updateMessage(db, w, r) })
 		dashboard.Delete("/messages/{message_id}", func(w http.ResponseWriter, r *http.Request) { deleteMessage(db, w, r) })
 		registerManagementRoutes(dashboard, db)
+		registerDeliveryTargetRoutes(dashboard, db)
 		dashboard.Get("/events", func(w http.ResponseWriter, r *http.Request) { replayEvents(db, w, r) })
 		dashboard.Post("/ws-ticket", func(w http.ResponseWriter, r *http.Request) { createWSTicket(db, w, r) })
 		dashboard.Get("/push/vapid-public-key", func(w http.ResponseWriter, r *http.Request) { getVapidPublicKey(w, r, vapidPublicKey) })

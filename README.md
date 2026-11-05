@@ -113,3 +113,4 @@ Create a `pulse` Secret containing `database-url`, `session-token`, `data-encryp
 - `docs/contracts/openapi.yaml` — Pulse v1 REST API, with the agreed WS handshake path supplement.
 - `docs/contracts/websocket-v1.schema.json` — Pulse v1 WebSocket frames.
 - `docs/contracts/README.md` — frozen decisions and protocol rules.
+- `wiki/API.md` — Complete developer & integration API documentation (v0.2.0).

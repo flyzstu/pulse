@@ -33,7 +33,8 @@ type message struct {
 	Payload    map[string]any `json:"payload"`
 	CreatedAt  time.Time      `json:"created_at"`
 	ReadAt     *time.Time     `json:"read_at"`
-	ArchivedAt *time.Time     `json:"archived_at"`
+	ArchivedAt    *time.Time     `json:"archived_at"`
+	TargetDevices []string       `json:"target_devices,omitempty"`
 }
 
 type sourceSummary struct {
@@ -49,6 +50,7 @@ type createMessageRequest struct {
 	Priority string         `json:"priority,omitempty"`
 	DedupKey *string        `json:"dedup_key,omitempty"`
 	Payload  map[string]any `json:"payload,omitempty"`
+	Devices  []string       `json:"devices,omitempty"`
 }
 
 type updateMessageRequest struct {
@@ -131,8 +133,42 @@ func createMessage(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	var targetDeviceIDs []uuid.UUID
+	cleanDevices := []string{}
+	if len(req.Devices) > 0 {
+		for _, d := range req.Devices {
+			trimmed := strings.ToLower(strings.TrimSpace(d))
+			if trimmed != "" {
+				cleanDevices = append(cleanDevices, trimmed)
+			}
+		}
+		if len(cleanDevices) > 0 {
+			rows, err := tx.Query(r.Context(),
+				`SELECT id FROM devices WHERE (identifier = ANY($1) OR id::text = ANY($1)) AND revoked_at IS NULL AND enabled = true`,
+				cleanDevices)
+			if err != nil {
+				writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to query target devices")
+				return
+			}
+			defer rows.Close()
+			for rows.Next() {
+				var devID uuid.UUID
+				if err := rows.Scan(&devID); err == nil {
+					targetDeviceIDs = append(targetDeviceIDs, devID)
+				}
+			}
+			if len(targetDeviceIDs) == 0 {
+				writeError(w, r, http.StatusUnprocessableEntity, "invalid_device", "No enabled target devices matched")
+				return
+			}
+		}
+	}
+
 	var createdID uuid.UUID
-	err = tx.QueryRow(r.Context(), `INSERT INTO messages (source_id, channel_id, title, body, priority, dedup_key, payload) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`, identity.sourceID, channelID, req.Title, req.Body, req.Priority, req.DedupKey, req.Payload).Scan(&createdID)
+	err = tx.QueryRow(r.Context(),
+		`INSERT INTO messages (source_id, channel_id, title, body, priority, dedup_key, payload, target_devices) 
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+		identity.sourceID, channelID, req.Title, req.Body, req.Priority, req.DedupKey, req.Payload, cleanDevices).Scan(&createdID)
 	if err != nil {
 		writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to create message")
 		return
@@ -146,9 +182,76 @@ func createMessage(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to record message event")
 		return
 	}
-	if _, err := tx.Exec(r.Context(), `INSERT INTO delivery_attempts(message_id,subscription_id,status) SELECT $1,p.id,'pending' FROM push_subscriptions p JOIN devices d ON d.id=p.device_id JOIN user_settings s ON s.singleton=true WHERE p.disabled_at IS NULL AND d.enabled AND s.push_enabled AND (p.expiration_time IS NULL OR p.expiration_time>(extract(epoch FROM now())*1000)::bigint)`, createdID); err != nil {
-		writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to queue push delivery")
-		return
+
+	if len(targetDeviceIDs) > 0 {
+		// Targeted mode: route only to target devices
+		_, err = tx.Exec(r.Context(),
+			`INSERT INTO delivery_attempts(message_id, subscription_id, device_id, status)
+			 SELECT $1, p.id, d.id, 'pending'
+			 FROM push_subscriptions p
+			 JOIN devices d ON d.id=p.device_id
+			 JOIN user_settings s ON s.singleton=true
+			 WHERE d.id = ANY($2) AND d.enabled AND s.push_enabled AND d.delivery_type IN ('webpush', 'all')
+			   AND p.disabled_at IS NULL
+			   AND (p.expiration_time IS NULL OR p.expiration_time>(extract(epoch FROM now())*1000)::bigint)`,
+			createdID, targetDeviceIDs)
+		if err != nil {
+			writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to queue targeted push delivery")
+			return
+		}
+		_, err = tx.Exec(r.Context(),
+			`INSERT INTO delivery_attempts(message_id, device_id, status)
+			 SELECT $1, d.id, 'pending'
+			 FROM devices d
+			 WHERE d.id = ANY($2) AND d.enabled AND d.delivery_type IN ('bark', 'webhook', 'all')
+			   AND (d.delivery_config->>'bark_key' IS NOT NULL OR d.delivery_config->>'device_key' IS NOT NULL OR d.delivery_config->>'webhook_url' IS NOT NULL)`,
+			createdID, targetDeviceIDs)
+		if err != nil {
+			writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to queue targeted device delivery")
+			return
+		}
+	} else {
+		// Broadcast mode: route to devices subscribed to channel
+		_, err = tx.Exec(r.Context(),
+			`INSERT INTO delivery_attempts(message_id, subscription_id, device_id, status)
+			 SELECT $1, p.id, d.id, 'pending'
+			 FROM push_subscriptions p
+			 JOIN devices d ON d.id=p.device_id
+			 JOIN user_settings s ON s.singleton=true
+			 JOIN device_channel_subscriptions sub ON sub.device_id=d.id AND sub.channel_id=$2
+			 WHERE p.disabled_at IS NULL AND d.enabled AND s.push_enabled AND sub.enabled
+			   AND d.delivery_type IN ('webpush', 'all')
+			   AND array_position(ARRAY['low', 'normal', 'high', 'critical']::varchar[], $3::varchar) >= array_position(ARRAY['low', 'normal', 'high', 'critical']::varchar[], sub.min_priority)
+			   AND (p.expiration_time IS NULL OR p.expiration_time>(extract(epoch FROM now())*1000)::bigint)`,
+			createdID, channelID, req.Priority)
+		if err != nil {
+			writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to queue push delivery")
+			return
+		}
+		_, err = tx.Exec(r.Context(),
+			`INSERT INTO delivery_attempts(message_id, device_id, status)
+			 SELECT $1, d.id, 'pending'
+			 FROM devices d
+			 JOIN device_channel_subscriptions sub ON sub.device_id=d.id AND sub.channel_id=$2
+			 WHERE d.enabled AND sub.enabled AND d.delivery_type IN ('bark', 'webhook', 'all')
+			   AND array_position(ARRAY['low', 'normal', 'high', 'critical']::varchar[], $3::varchar) >= array_position(ARRAY['low', 'normal', 'high', 'critical']::varchar[], sub.min_priority)
+			   AND (d.delivery_config->>'bark_key' IS NOT NULL OR d.delivery_config->>'device_key' IS NOT NULL OR d.delivery_config->>'webhook_url' IS NOT NULL)`,
+			createdID, channelID, req.Priority)
+		if err != nil {
+			writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to queue device delivery")
+			return
+		}
+		// Global delivery targets
+		_, err = tx.Exec(r.Context(),
+			`INSERT INTO delivery_attempts(message_id, target_id, status)
+			 SELECT $1, t.id, 'pending'
+			 FROM delivery_targets t
+			 WHERE t.enabled=true AND $2=ANY(t.priorities) AND (cardinality(t.channel_slugs)=0 OR $3=ANY(t.channel_slugs))`,
+			createdID, req.Priority, req.Channel)
+		if err != nil {
+			writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to queue target delivery")
+			return
+		}
 	}
 	snapshot, err := json.Marshal(msg)
 	if err != nil {
@@ -182,6 +285,9 @@ func validateCreateMessage(req *createMessageRequest) error {
 	}
 	if req.DedupKey != nil && len(*req.DedupKey) > 256 {
 		return errors.New("dedup_key must not exceed 256 characters")
+	}
+	if len(req.Devices) > 100 {
+		return errors.New("devices cannot exceed 100 items")
 	}
 	return nil
 }
@@ -253,7 +359,7 @@ func listMessages(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 		}
 		before, beforeID = payload.CreatedAt, payload.ID
 	}
-	query := `SELECT m.id,m.title,m.body,s.id,s.name,s.type,c.slug,m.priority,m.status,m.starred,m.dedup_key,m.payload,m.created_at,m.read_at,m.archived_at FROM messages m JOIN sources s ON s.id=m.source_id JOIN channels c ON c.id=m.channel_id WHERE m.deleted_at IS NULL`
+	query := `SELECT m.id,m.title,m.body,s.id,s.name,s.type,c.slug,m.priority,m.status,m.starred,m.dedup_key,m.payload,m.created_at,m.read_at,m.archived_at,m.target_devices FROM messages m JOIN sources s ON s.id=m.source_id JOIN channels c ON c.id=m.channel_id WHERE m.deleted_at IS NULL`
 	args := []any{}
 	add := func(condition string, value any) {
 		args = append(args, value)
@@ -496,12 +602,12 @@ type messageQuerier interface {
 
 func loadMessageQuery(r *http.Request, q messageQuerier, id uuid.UUID) (message, error) {
 	var item message
-	err := scanMessage(q.QueryRow(r.Context(), `SELECT m.id,m.title,m.body,s.id,s.name,s.type,c.slug,m.priority,m.status,m.starred,m.dedup_key,m.payload,m.created_at,m.read_at,m.archived_at FROM messages m JOIN sources s ON s.id=m.source_id JOIN channels c ON c.id=m.channel_id WHERE m.id=$1 AND m.deleted_at IS NULL`, id), &item)
+	err := scanMessage(q.QueryRow(r.Context(), `SELECT m.id,m.title,m.body,s.id,s.name,s.type,c.slug,m.priority,m.status,m.starred,m.dedup_key,m.payload,m.created_at,m.read_at,m.archived_at,m.target_devices FROM messages m JOIN sources s ON s.id=m.source_id JOIN channels c ON c.id=m.channel_id WHERE m.id=$1 AND m.deleted_at IS NULL`, id), &item)
 	return item, err
 }
 func scanMessage(row pgx.Row, item *message) error {
 	var payload []byte
-	err := row.Scan(&item.ID, &item.Title, &item.Body, &item.Source.ID, &item.Source.Name, &item.Source.Type, &item.Channel, &item.Priority, &item.Status, &item.Starred, &item.DedupKey, &payload, &item.CreatedAt, &item.ReadAt, &item.ArchivedAt)
+	err := row.Scan(&item.ID, &item.Title, &item.Body, &item.Source.ID, &item.Source.Name, &item.Source.Type, &item.Channel, &item.Priority, &item.Status, &item.Starred, &item.DedupKey, &payload, &item.CreatedAt, &item.ReadAt, &item.ArchivedAt, &item.TargetDevices)
 	if err != nil {
 		return err
 	}

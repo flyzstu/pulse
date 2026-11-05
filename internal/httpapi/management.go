@@ -36,16 +36,6 @@ type channelRecord struct {
 	Description *string   `json:"description"`
 	CreatedAt   time.Time `json:"created_at"`
 }
-type deviceRecord struct {
-	ID             uuid.UUID  `json:"id"`
-	InstallationID string     `json:"installation_id"`
-	Name           string     `json:"name"`
-	Platform       string     `json:"platform"`
-	UserAgent      *string    `json:"user_agent"`
-	Enabled        bool       `json:"enabled"`
-	LastSeenAt     *time.Time `json:"last_seen_at"`
-	CreatedAt      time.Time  `json:"created_at"`
-}
 type pushRecord struct {
 	ID             uuid.UUID `json:"id"`
 	DeviceID       uuid.UUID `json:"device_id"`
@@ -72,7 +62,10 @@ func registerManagementRoutes(r chi.Router, db *pgxpool.Pool) {
 	r.Delete("/channels/{channel_id}", func(w http.ResponseWriter, r *http.Request) { deleteChannel(db, w, r) })
 	r.Get("/devices", func(w http.ResponseWriter, r *http.Request) { listDevices(db, w, r) })
 	r.Post("/devices/register", func(w http.ResponseWriter, r *http.Request) { registerDevice(db, w, r) })
+	r.Patch("/devices/{device_id}", func(w http.ResponseWriter, r *http.Request) { updateDevice(db, w, r) })
 	r.Delete("/devices/{device_id}", func(w http.ResponseWriter, r *http.Request) { revokeDevice(db, w, r) })
+	r.Get("/devices/{device_id}/subscriptions", func(w http.ResponseWriter, r *http.Request) { getDeviceSubscriptions(db, w, r) })
+	r.Put("/devices/{device_id}/subscriptions", func(w http.ResponseWriter, r *http.Request) { updateDeviceSubscriptions(db, w, r) })
 }
 
 func listSources(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
@@ -363,96 +356,6 @@ func deleteChannel(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(204)
 }
 
-func listDevices(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
-	rows, err := db.Query(r.Context(), `SELECT id,installation_id,name,platform,user_agent,enabled,last_seen_at,created_at FROM devices WHERE revoked_at IS NULL ORDER BY last_seen_at DESC`)
-	if err != nil {
-		writeError(w, r, 500, "internal_error", "Unable to list devices")
-		return
-	}
-	defer rows.Close()
-	items := []deviceRecord{}
-	for rows.Next() {
-		var x deviceRecord
-		if err := rows.Scan(&x.ID, &x.InstallationID, &x.Name, &x.Platform, &x.UserAgent, &x.Enabled, &x.LastSeenAt, &x.CreatedAt); err != nil {
-			writeError(w, r, 500, "internal_error", "Unable to list devices")
-			return
-		}
-		items = append(items, x)
-	}
-	writeJSON(w, 200, map[string]any{"data": items})
-}
-func registerDevice(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		InstallationID string  `json:"installation_id"`
-		Name           string  `json:"name"`
-		Platform       string  `json:"platform"`
-		UserAgent      *string `json:"user_agent,omitempty"`
-	}
-	if decodeJSON(r, &req) != nil || len(req.InstallationID) < 8 || len(req.InstallationID) > 128 || strings.TrimSpace(req.Name) == "" || len(req.Name) > 100 || !contains([]string{"web", "ios_pwa", "android_pwa", "desktop_pwa", "unknown"}, req.Platform) {
-		writeError(w, r, 422, "validation_failed", "Invalid device fields")
-		return
-	}
-	tx, err := db.Begin(r.Context())
-	if err != nil {
-		writeError(w, r, 500, "internal_error", "Unable to register device")
-		return
-	}
-	defer func() { _ = tx.Rollback(r.Context()) }()
-	var x deviceRecord
-	var created bool
-	err = tx.QueryRow(r.Context(), `INSERT INTO devices(installation_id,name,platform,user_agent) VALUES($1,$2,$3,$4) ON CONFLICT(installation_id) DO UPDATE SET name=EXCLUDED.name,platform=EXCLUDED.platform,user_agent=EXCLUDED.user_agent,enabled=true,revoked_at=NULL,last_seen_at=now(),updated_at=now() RETURNING id,installation_id,name,platform,user_agent,enabled,last_seen_at,created_at,(xmax=0)`, req.InstallationID, req.Name, req.Platform, req.UserAgent).Scan(&x.ID, &x.InstallationID, &x.Name, &x.Platform, &x.UserAgent, &x.Enabled, &x.LastSeenAt, &x.CreatedAt, &created)
-	if err != nil {
-		writeError(w, r, 500, "internal_error", "Unable to register device")
-		return
-	}
-	if err := insertManagementEvent(r, tx, "device.updated", "device", x.ID, map[string]any{"id": x.ID, "enabled": x.Enabled, "platform": x.Platform}); err != nil {
-		writeError(w, r, 500, "internal_error", "Unable to record device event")
-		return
-	}
-	if err := tx.Commit(r.Context()); err != nil {
-		writeError(w, r, 500, "internal_error", "Unable to register device")
-		return
-	}
-	status := 200
-	if created {
-		status = 201
-	}
-	writeJSON(w, status, map[string]any{"data": x})
-}
-func revokeDevice(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
-	id, ok := pathUUID(w, r, "device_id")
-	if !ok {
-		return
-	}
-	tx, err := db.Begin(r.Context())
-	if err != nil {
-		writeError(w, r, 500, "internal_error", "Unable to revoke device")
-		return
-	}
-	defer func() { _ = tx.Rollback(r.Context()) }()
-	tag, err := tx.Exec(r.Context(), `UPDATE devices SET enabled=false,revoked_at=now(),updated_at=now() WHERE id=$1 AND revoked_at IS NULL`, id)
-	if err != nil {
-		writeError(w, r, 500, "internal_error", "Unable to revoke device")
-		return
-	}
-	if tag.RowsAffected() == 0 {
-		writeError(w, r, 404, "not_found", "Device not found")
-		return
-	}
-	if _, err := tx.Exec(r.Context(), `UPDATE push_subscriptions SET disabled_at=now(),updated_at=now() WHERE device_id=$1 AND disabled_at IS NULL`, id); err != nil {
-		writeError(w, r, 500, "internal_error", "Unable to revoke device subscriptions")
-		return
-	}
-	if err := insertManagementEvent(r, tx, "device.updated", "device", id, map[string]any{"id": id, "enabled": false}); err != nil {
-		writeError(w, r, 500, "internal_error", "Unable to record device event")
-		return
-	}
-	if err := tx.Commit(r.Context()); err != nil {
-		writeError(w, r, 500, "internal_error", "Unable to revoke device")
-		return
-	}
-	w.WriteHeader(204)
-}
 
 func getSettings(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 	var theme, channel string

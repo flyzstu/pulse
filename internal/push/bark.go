@@ -1,0 +1,107 @@
+package push
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+)
+
+type BarkConfig struct {
+	Server    string `json:"server"`
+	DeviceKey string `json:"device_key"`
+	Call      bool   `json:"call"`
+	Volume    *int   `json:"volume"`
+	Sound     string `json:"sound"`
+	Group     string `json:"group"`
+	Badge     *int   `json:"badge"`
+}
+
+func SendBark(ctx context.Context, configJSON []byte, title, body, priority, channel string) error {
+	var cfg BarkConfig
+	if err := json.Unmarshal(configJSON, &cfg); err != nil {
+		return fmt.Errorf("invalid bark config: %w", err)
+	}
+	cfg.DeviceKey = strings.TrimSpace(cfg.DeviceKey)
+	if cfg.DeviceKey == "" {
+		return errors.New("bark device_key is required")
+	}
+	server := strings.TrimRight(strings.TrimSpace(cfg.Server), "/")
+	if server == "" {
+		server = "https://api.day.app"
+	}
+
+	level := "active"
+	switch priority {
+	case "critical":
+		level = "critical"
+	case "high":
+		level = "timeSensitive"
+	case "low":
+		level = "passive"
+	}
+
+	group := cfg.Group
+	if group == "" {
+		group = channel
+	}
+
+	payload := map[string]any{
+		"device_key": cfg.DeviceKey,
+		"title":      title,
+		"body":       body,
+		"level":      level,
+		"group":      group,
+	}
+	if cfg.Call {
+		payload["call"] = "1"
+	}
+	if cfg.Volume != nil {
+		payload["volume"] = *cfg.Volume
+	}
+	if cfg.Sound != "" {
+		payload["sound"] = cfg.Sound
+	}
+	if cfg.Badge != nil {
+		payload["badge"] = *cfg.Badge
+	}
+
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+
+	targetURL := server + "/push"
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(data))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	client := &http.Client{Timeout: 10 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return fmt.Errorf("bark request failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("bark rejected (HTTP %d): %s", resp.StatusCode, strings.TrimSpace(string(respBody)))
+	}
+
+	var parsed struct {
+		Code    int    `json:"code"`
+		Message string `json:"message"`
+	}
+	if err := json.Unmarshal(respBody, &parsed); err == nil && parsed.Code != 0 && parsed.Code != 200 {
+		return fmt.Errorf("bark error (%d): %s", parsed.Code, parsed.Message)
+	}
+
+	return nil
+}

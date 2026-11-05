@@ -9,6 +9,13 @@
 - Read state: global across all devices.
 - Event sequence: global monotonic `BIGINT` sequence. Gaps are allowed; clients must never infer lost events from integer gaps.
 
+## Frozen v0.2.0 decisions
+- Device identification: Each device has a system UUID `id` and a globally unique `identifier` slug (regex `^[a-z0-9][a-z0-9_-]{0,63}$`), auto-generated with readable platform-adjective-noun combinations by default.
+- Re-registration protection: Subsequent `POST /devices/register` calls by an existing installation refresh activity only and MUST NOT overwrite user-configured names or identifiers.
+- Device channel subscriptions: Devices subscribe to channels through `device_channel_subscriptions` with an individual `min_priority` threshold.
+- Targeted device routing: Message ingestion (`POST /messages`) accepts an optional `devices` array. When provided, delivery fan-out restricts to targeted devices; otherwise, delivery fans out to all devices subscribed to the channel.
+- Device delivery channels: Each device selects its `delivery_type` (`webpush`, `bark`, `webhook`, `all`) and maintains its delivery config (e.g. Bark Key, server URL).
+
 ## Protocol rules
 - Dashboard/session operations use the HttpOnly session cookie.
 - Message ingestion uses a source-scoped Bearer API key. The source is inferred from the credential.
