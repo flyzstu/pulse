@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Pulse Personal Notification Hub API
-  version: 1.2.0
+  version: 0.2.0
   summary: Single-user personal notification hub API
   description: |
     Pulse is a single-user notification hub. Message state is global across all
@@ -580,6 +580,82 @@ paths:
         in: path
         required: true
         schema: {$ref: '#/components/schemas/UUID'}
+    patch:
+      tags: [Devices]
+      operationId: updateDevice
+      summary: Update a device name, identifier, delivery type or config
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/UpdateDeviceRequest'}
+      responses:
+        '200':
+          description: Updated device
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/DataResponse'}
+                  - type: object
+                    properties:
+                      data: {$ref: '#/components/schemas/Device'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+  /api/v1/devices/{device_id}/subscriptions:
+    parameters:
+      - name: device_id
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/UUID'}
+    get:
+      tags: [Devices]
+      operationId: getDeviceSubscriptions
+      summary: List channel subscriptions for a device
+      responses:
+        '200':
+          description: Device channel subscriptions
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/DataResponse'}
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: {$ref: '#/components/schemas/DeviceChannelSubscription'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+    put:
+      tags: [Devices]
+      operationId: updateDeviceSubscriptions
+      summary: Batch update channel subscriptions for a device
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/UpdateDeviceSubscriptionsRequest'}
+      responses:
+        '200':
+          description: Updated channel subscriptions
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/DataResponse'}
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: {$ref: '#/components/schemas/DeviceChannelSubscription'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
     delete:
       tags: [Devices]
       operationId: revokeDevice
@@ -967,6 +1043,9 @@ components:
         created_at: {type: string, format: date-time}
         read_at: {type: [string, 'null'], format: date-time}
         archived_at: {type: [string, 'null'], format: date-time}
+        target_devices:
+          type: [array, 'null']
+          items: {type: string}
     CreateMessageRequest:
       type: object
       additionalProperties: false
@@ -978,6 +1057,10 @@ components:
         priority: {$ref: '#/components/schemas/Priority'}
         dedup_key: {type: string, maxLength: 256}
         payload: {type: object, additionalProperties: true}
+        devices:
+          type: array
+          items: {type: string}
+          description: Optional list of target device identifiers or UUIDs. If omitted, routes to all devices subscribed to the channel.
     UpdateMessageRequest:
       type: object
       minProperties: 1
@@ -1048,16 +1131,50 @@ components:
         description: {type: string, maxLength: 500}
     Device:
       type: object
-      required: [id, installation_id, name, platform, enabled, last_seen_at, created_at]
+      required: [id, installation_id, name, identifier, platform, enabled, last_seen_at, created_at]
       properties:
         id: {$ref: '#/components/schemas/UUID'}
         installation_id: {type: string, maxLength: 128}
         name: {type: string, maxLength: 100}
+        identifier: {type: string, pattern: '^[a-z0-9][a-z0-9_-]{0,63}$'}
         platform: {type: string, enum: [web, ios_pwa, android_pwa, desktop_pwa, unknown]}
         user_agent: {type: [string, 'null'], maxLength: 500}
         enabled: {type: boolean}
+        delivery_type: {type: string, enum: [webpush, bark, webhook, all]}
+        delivery_config: {type: object, additionalProperties: true}
         last_seen_at: {type: [string, 'null'], format: date-time}
         created_at: {type: string, format: date-time}
+    UpdateDeviceRequest:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        name: {type: string, minLength: 1, maxLength: 100}
+        identifier: {type: string, minLength: 1, maxLength: 64, pattern: '^[a-z0-9][a-z0-9_-]{0,63}$'}
+        delivery_type: {type: string, enum: [webpush, bark, webhook, all]}
+        delivery_config: {type: object, additionalProperties: true}
+    DeviceChannelSubscription:
+      type: object
+      required: [channel_id, channel_slug, channel_name, enabled, min_priority]
+      properties:
+        channel_id: {$ref: '#/components/schemas/UUID'}
+        channel_slug: {type: string}
+        channel_name: {type: string}
+        enabled: {type: boolean}
+        min_priority: {$ref: '#/components/schemas/Priority'}
+    UpdateDeviceSubscriptionsRequest:
+      type: object
+      required: [subscriptions]
+      properties:
+        subscriptions:
+          type: array
+          items:
+            type: object
+            required: [channel_slug, enabled]
+            properties:
+              channel_slug: {type: string}
+              enabled: {type: boolean}
+              min_priority: {$ref: '#/components/schemas/Priority'}
     RegisterDeviceRequest:
       type: object
       additionalProperties: false
@@ -1067,6 +1184,7 @@ components:
         name: {type: string, minLength: 1, maxLength: 100}
         platform: {type: string, enum: [web, ios_pwa, android_pwa, desktop_pwa, unknown]}
         user_agent: {type: string, maxLength: 500}
+        identifier: {type: string, pattern: '^[a-z0-9][a-z0-9_-]{0,63}$'}
     PushSubscription:
       type: object
       required: [id, device_id, endpoint, created_at]

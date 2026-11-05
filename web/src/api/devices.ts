@@ -1,5 +1,5 @@
 import { requestData, request } from "./client";
-import type { Device, DevicePlatform } from "./types";
+import type { Device, DeviceChannelSubscription, DevicePlatform, UpdateDeviceRequest, UpdateDeviceSubscriptionsRequest } from "./types";
 
 export function listDevices(): Promise<Device[]> {
   return requestData<Device[]>("/api/v1/devices");
@@ -16,6 +16,23 @@ export function registerDevice(input: {
 
 export function revokeDevice(id: string): Promise<void> {
   return request<void>(`/api/v1/devices/${id}`, { method: "DELETE", empty: true });
+}
+export function updateDevice(id: string, input: UpdateDeviceRequest): Promise<Device> {
+  return requestData<Device>(`/api/v1/devices/${id}`, { method: "PATCH", body: input });
+}
+
+export function getDeviceSubscriptions(deviceId: string): Promise<DeviceChannelSubscription[]> {
+  return requestData<DeviceChannelSubscription[]>(`/api/v1/devices/${deviceId}/subscriptions`);
+}
+
+export function updateDeviceSubscriptions(
+  deviceId: string,
+  input: UpdateDeviceSubscriptionsRequest,
+): Promise<DeviceChannelSubscription[]> {
+  return requestData<DeviceChannelSubscription[]>(`/api/v1/devices/${deviceId}/subscriptions`, {
+    method: "PUT",
+    body: input,
+  });
 }
 
 /* ------------------------- current installation identity ------------------- */

@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Pencil, Plus, Tags, Trash2 } from "lucide-react";
+import { useNavigate } from "react-router";
+import { Inbox, Pencil, Plus, Tags, Trash2 } from "lucide-react";
 import { PageHeader, PageBody } from "@/components/layout/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -8,6 +9,7 @@ import { ConfirmDialog, Modal } from "@/components/ui/primitives";
 import { EmptyState } from "@/components/common/EmptyState";
 import { useChannels, useCreateChannel, useDeleteChannel, useUpdateChannel } from "@/api/hooks";
 import { toast } from "@/stores/toasts";
+import { useInbox } from "@/stores/inbox";
 import { useT } from "@/i18n";
 import { isPulseApiError } from "@/api/client";
 import { timeAgo } from "@/utils";
@@ -17,6 +19,7 @@ const SLUG_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
 export function ChannelsPage() {
   const t = useT();
+  const navigate = useNavigate();
   const channels = useChannels();
   const deleteChannel = useDeleteChannel();
   const [editorOpen, setEditorOpen] = useState(false);
@@ -84,6 +87,16 @@ export function ChannelsPage() {
                 </div>
               </div>
               <div className="mt-3 flex items-center justify-end gap-1.5">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    useInbox.getState().setFilters({ channel: channel.slug });
+                    navigate("/inbox");
+                  }}
+                >
+                  <Inbox className="size-3.5" /> {t("ch.viewMessages")}
+                </Button>
                 <Button
                   variant="ghost"
                   size="sm"

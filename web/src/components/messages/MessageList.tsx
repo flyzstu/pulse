@@ -1,4 +1,4 @@
-import { Archive, BellOff, Inbox, Search, Star } from "lucide-react";
+import { Archive, BellOff, Inbox, RotateCw, Search, Star } from "lucide-react";
 import { useInbox, type InboxView } from "@/stores/inbox";
 import { useLocalPrefs } from "@/stores/settings";
 import { useMessagesPage } from "@/api/hooks";
@@ -47,9 +47,21 @@ export function MessageList({ selectedId, onSelect, variant }: Props) {
         <div className="space-y-2 px-4 pb-2 pt-4">
           <div className="flex items-center justify-between gap-2">
             <h1 className="text-[17px] font-semibold text-ink">{t(titleKey)}</h1>
-            <span className="text-[11px] tabular-nums text-ink-tertiary">
-              {query.isFetching && !query.isFetchingNextPage ? t("list.loadingMore") : null}
-            </span>
+            <div className="flex items-center gap-1.5">
+              <span className="text-[11px] tabular-nums text-ink-tertiary">
+                {query.isFetching && !query.isFetchingNextPage ? t("list.loadingMore") : null}
+              </span>
+              <button
+                type="button"
+                onClick={() => void query.refetch()}
+                disabled={query.isFetching}
+                className="flex size-7 items-center justify-center rounded-md text-ink-tertiary hover:bg-hover hover:text-ink active:bg-active disabled:opacity-50"
+                aria-label={t("common.refresh")}
+                title={t("common.refresh")}
+              >
+                <RotateCw className={cn("size-3.5", query.isFetching && "animate-spin")} />
+              </button>
+            </div>
           </div>
           <SearchInput />
         </div>

@@ -281,6 +281,27 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update a device name, identifier, delivery type or config */
+        patch: operations["updateDevice"];
+        trace?: never;
+    };
+    "/api/v1/devices/{device_id}/subscriptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                device_id: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        /** List channel subscriptions for a device */
+        get: operations["getDeviceSubscriptions"];
+        /** Batch update channel subscriptions for a device */
+        put: operations["updateDeviceSubscriptions"];
+        post?: never;
         /** Revoke a device and its push subscriptions */
         delete: operations["revokeDevice"];
         options?: never;
@@ -511,6 +532,7 @@ export interface components {
             read_at?: string | null;
             /** Format: date-time */
             archived_at?: string | null;
+            target_devices?: string[] | null;
         };
         CreateMessageRequest: {
             title: string;
@@ -522,6 +544,8 @@ export interface components {
             payload?: {
                 [key: string]: unknown;
             };
+            /** @description Optional list of target device identifiers or UUIDs. If omitted, routes to all devices subscribed to the channel. */
+            devices?: string[];
         };
         UpdateMessageRequest: {
             status?: components["schemas"]["MessageStatus"];
@@ -574,14 +598,43 @@ export interface components {
             id: components["schemas"]["UUID"];
             installation_id: string;
             name: string;
+            identifier: string;
             /** @enum {string} */
             platform: "web" | "ios_pwa" | "android_pwa" | "desktop_pwa" | "unknown";
             user_agent?: string | null;
             enabled: boolean;
+            /** @enum {string} */
+            delivery_type?: "webpush" | "bark" | "webhook" | "all";
+            delivery_config?: {
+                [key: string]: unknown;
+            };
             /** Format: date-time */
             last_seen_at: string | null;
             /** Format: date-time */
             created_at: string;
+        };
+        UpdateDeviceRequest: {
+            name?: string;
+            identifier?: string;
+            /** @enum {string} */
+            delivery_type?: "webpush" | "bark" | "webhook" | "all";
+            delivery_config?: {
+                [key: string]: unknown;
+            };
+        };
+        DeviceChannelSubscription: {
+            channel_id: components["schemas"]["UUID"];
+            channel_slug: string;
+            channel_name: string;
+            enabled: boolean;
+            min_priority: components["schemas"]["Priority"];
+        };
+        UpdateDeviceSubscriptionsRequest: {
+            subscriptions: {
+                channel_slug: string;
+                enabled: boolean;
+                min_priority?: components["schemas"]["Priority"];
+            }[];
         };
         RegisterDeviceRequest: {
             installation_id: string;
@@ -589,6 +642,7 @@ export interface components {
             /** @enum {string} */
             platform: "web" | "ios_pwa" | "android_pwa" | "desktop_pwa" | "unknown";
             user_agent?: string;
+            identifier?: string;
         };
         PushSubscription: {
             id: components["schemas"]["UUID"];
@@ -1316,6 +1370,97 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+        };
+    };
+    updateDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                device_id: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateDeviceRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated device */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataResponse"] & {
+                        data?: components["schemas"]["Device"];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    getDeviceSubscriptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                device_id: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Device channel subscriptions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataResponse"] & {
+                        data?: components["schemas"]["DeviceChannelSubscription"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateDeviceSubscriptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                device_id: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateDeviceSubscriptionsRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated channel subscriptions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataResponse"] & {
+                        data?: components["schemas"]["DeviceChannelSubscription"][];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Unprocessable"];
         };
     };
     revokeDevice: {

@@ -13,6 +13,7 @@ import { detectCapability, isIOS, isStandalone, permissionKey } from "@/push/cap
 import { usePushFlow } from "@/push/service";
 import { getInstallationId } from "@/api/devices";
 import type { ThemeMode } from "@/api/types";
+import { DeliveryTargetsSection } from "./DeliveryTargetsSection";
 
 const TIMEZONES = [
   Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
@@ -213,6 +214,8 @@ export function SettingsPage() {
             )}
           </div>
         </SectionCard>
+        <DeliveryTargetsSection />
+
 
         <SectionCard title={t("set.apiIntegrationTitle")}>
           <div className="flex items-start gap-3 rounded-lg border border-line bg-surface-muted/60 p-3">

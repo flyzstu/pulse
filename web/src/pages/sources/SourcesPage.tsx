@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Bot, Cpu, Plus, Radio, Webhook, type LucideIcon } from "lucide-react";
+import { useNavigate } from "react-router";
+import { Bot, Cpu, Inbox, Plus, Radio, Webhook, type LucideIcon } from "lucide-react";
 import { PageHeader, PageBody } from "@/components/layout/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -15,6 +16,7 @@ import {
   useUpdateSource,
 } from "@/api/hooks";
 import { toast } from "@/stores/toasts";
+import { useInbox } from "@/stores/inbox";
 import { useT } from "@/i18n";
 import { timeAgo } from "@/utils";
 import type { CreatedSource, Source as PulseSourceAlias, SourceType } from "@/api/types";
@@ -28,6 +30,7 @@ const TYPE_ICONS: Record<SourceType, LucideIcon> = {
 
 export function SourcesPage() {
   const t = useT();
+  const navigate = useNavigate();
   const sources = useSources();
   const updateSource = useUpdateSource();
   const deleteSource = useDeleteSource();
@@ -111,6 +114,16 @@ export function SourcesPage() {
                   </div>
                 </div>
                 <div className="mt-3 flex flex-wrap items-center justify-end gap-1.5">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      useInbox.getState().setFilters({ sourceId: source.id });
+                      navigate("/inbox");
+                    }}
+                  >
+                    <Inbox className="size-3.5" /> {t("src.viewMessages")}
+                  </Button>
                   <Button variant="ghost" size="sm" onClick={() => setRotating(source)}>
                     {t("src.rotate")}
                   </Button>

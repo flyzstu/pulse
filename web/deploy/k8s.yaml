@@ -18,7 +18,7 @@ spec:
     spec:
       containers:
         - name: pulse-web
-          image: coding.fly97.fun:8443/fly97/pulse-web:v0.1.5
+          image: coding.fly97.fun:8443/fly97/pulse-web:v0.2.0
           # mutable tag + in-place re-push ⇒ must not trust the node cache
           imagePullPolicy: Always
           # Session value injected for the /__pulse_session SSO bridge.

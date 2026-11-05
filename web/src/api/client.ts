@@ -65,7 +65,7 @@ function readCookie(name: string): string | null {
 }
 
 interface RequestOptions {
-  method?: "GET" | "POST" | "PATCH" | "DELETE";
+  method?: "GET" | "POST" | "PATCH" | "DELETE" | "PUT";
   query?: Record<string, string | number | boolean | undefined | null>;
   body?: unknown;
   /** Skip the JSON body parse (204 responses). */

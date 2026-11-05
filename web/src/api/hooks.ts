@@ -26,6 +26,9 @@ import {
   listDevices,
   registerDevice,
   revokeDevice,
+  updateDevice,
+  getDeviceSubscriptions,
+  updateDeviceSubscriptions,
 } from "@/api/devices";
 import {
   deletePushSubscription,
@@ -34,6 +37,16 @@ import {
   upsertPushSubscription,
 } from "@/api/push";
 import { getSettings, updateSettings } from "@/api/settings";
+import {
+  listDeliveryTargets,
+  createDeliveryTarget,
+  updateDeliveryTarget,
+  deleteDeliveryTarget,
+  testDeliveryTarget,
+  type DeliveryTarget,
+  type CreateDeliveryTargetInput,
+  type UpdateDeliveryTargetInput,
+} from "@/api/targets";
 import type {
   Channel,
   Message,
@@ -59,6 +72,8 @@ export const queryKeys = {
   pushSubscriptions: ["push", "subscriptions"] as const,
   vapidKey: ["push", "vapid"] as const,
   settings: ["settings"] as const,
+  deliveryTargets: ["deliveryTargets"] as const,
+  deviceSubscriptions: (id: string) => ["devices", id, "subscriptions"] as const,
 };
 
 /* ---------------------------------- stats --------------------------------- */
@@ -256,6 +271,40 @@ export function useRevokeDevice() {
     },
   });
 }
+export function useUpdateDevice() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, input }: { id: string; input: Parameters<typeof updateDevice>[1] }) =>
+      updateDevice(id, input),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.devices });
+    },
+  });
+}
+
+export function useDeviceSubscriptions(deviceId: string) {
+  return useQuery({
+    queryKey: queryKeys.deviceSubscriptions(deviceId),
+    queryFn: () => getDeviceSubscriptions(deviceId),
+    enabled: Boolean(deviceId),
+  });
+}
+
+export function useUpdateDeviceSubscriptions() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      deviceId,
+      input,
+    }: {
+      deviceId: string;
+      input: Parameters<typeof updateDeviceSubscriptions>[1];
+    }) => updateDeviceSubscriptions(deviceId, input),
+    onSuccess: (_, vars) => {
+      void qc.invalidateQueries({ queryKey: queryKeys.deviceSubscriptions(vars.deviceId) });
+    },
+  });
+}
 
 /* ------------------------------- push / web push --------------------------- */
 
@@ -295,6 +344,42 @@ export function useUpdateServerSettings(): UseMutationResult<SettingsResource, E
   return useMutation({
     mutationFn: updateSettings,
     onSuccess: (updated) => qc.setQueryData(queryKeys.settings, updated),
+  });
+}
+
+/* ---------------------------- delivery targets ---------------------------- */
+
+export function useDeliveryTargets() {
+  return useQuery({ queryKey: queryKeys.deliveryTargets, queryFn: listDeliveryTargets });
+}
+
+export function useCreateDeliveryTarget(): UseMutationResult<DeliveryTarget, Error, CreateDeliveryTargetInput> {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: createDeliveryTarget,
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.deliveryTargets }),
+  });
+}
+
+export function useUpdateDeliveryTarget(): UseMutationResult<DeliveryTarget, Error, { id: string; input: UpdateDeliveryTargetInput }> {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, input }) => updateDeliveryTarget(id, input),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.deliveryTargets }),
+  });
+}
+
+export function useDeleteDeliveryTarget(): UseMutationResult<void, Error, string> {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: deleteDeliveryTarget,
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.deliveryTargets }),
+  });
+}
+
+export function useTestDeliveryTarget(): UseMutationResult<{ success: boolean; message: string }, Error, { id: string; payload?: { title?: string; body?: string; priority?: string } }> {
+  return useMutation({
+    mutationFn: ({ id, payload }) => testDeliveryTarget(id, payload),
   });
 }
 
