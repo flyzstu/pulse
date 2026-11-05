@@ -59,6 +59,10 @@ func marshalPushPayload(message pushMessage) ([]byte, error) {
 	body := ""
 	if message.Body != nil {
 		body = *message.Body
+		runes := []rune(body)
+		if len(runes) > 500 {
+			body = string(runes[:500]) + "…"
+		}
 	}
 	return json.Marshal(map[string]any{
 		"message_id": message.ID.String(),

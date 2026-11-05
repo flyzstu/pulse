@@ -51,10 +51,15 @@ func SendBark(ctx context.Context, configJSON []byte, title, body, priority, cha
 		group = channel
 	}
 
+	bodyText := body
+	runes := []rune(bodyText)
+	if len(runes) > 500 {
+		bodyText = string(runes[:500]) + "…"
+	}
 	payload := map[string]any{
 		"device_key": cfg.DeviceKey,
 		"title":      title,
-		"body":       body,
+		"body":       bodyText,
 		"level":      level,
 		"group":      group,
 	}
