@@ -16,7 +16,7 @@ type Pinger interface {
 	Ping(context.Context) error
 }
 
-func NewRouter(version string, db *pgxpool.Pool, vapidPublicKey, dataEncryptionKey string, allowedOrigins []string, logger *slog.Logger) http.Handler {
+func NewRouter(version string, db *pgxpool.Pool, vapidPublicKey, vapidPrivateKey, vapidSubject, dataEncryptionKey string, allowedOrigins []string, logger *slog.Logger) http.Handler {
 	registry := prometheus.NewRegistry()
 	metrics := newRequestMetrics(registry)
 
@@ -65,8 +65,7 @@ func NewRouter(version string, db *pgxpool.Pool, vapidPublicKey, dataEncryptionK
 		dashboard.Get("/messages/{message_id}", func(w http.ResponseWriter, r *http.Request) { getMessage(db, w, r) })
 		dashboard.Patch("/messages/{message_id}", func(w http.ResponseWriter, r *http.Request) { updateMessage(db, w, r) })
 		dashboard.Delete("/messages/{message_id}", func(w http.ResponseWriter, r *http.Request) { deleteMessage(db, w, r) })
-		registerManagementRoutes(dashboard, db)
-		registerDeliveryTargetRoutes(dashboard, db)
+		registerManagementRoutes(dashboard, db, vapidPublicKey, vapidPrivateKey, vapidSubject, dataEncryptionKey)
 		dashboard.Get("/events", func(w http.ResponseWriter, r *http.Request) { replayEvents(db, w, r) })
 		dashboard.Post("/ws-ticket", func(w http.ResponseWriter, r *http.Request) { createWSTicket(db, w, r) })
 		dashboard.Get("/push/vapid-public-key", func(w http.ResponseWriter, r *http.Request) { getVapidPublicKey(w, r, vapidPublicKey) })

@@ -26,7 +26,7 @@ func TestMessageIdempotencyConcurrentAndSourceScoped(t *testing.T) {
 	pool := openTestDB(t)
 	sourceID, apiKey := createSourceFixture(t, pool)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	server := httptest.NewServer(httpapi.NewRouter("integration", pool, "", "test-encryption-key-that-is-long-enough", nil, logger))
+	server := httptest.NewServer(httpapi.NewRouter("integration", pool, "", "", "", "test-encryption-key-that-is-long-enough", nil, logger))
 	defer server.Close()
 
 	body := []byte(`{"title":"concurrent create","priority":"high"}`)
@@ -116,7 +116,7 @@ func TestGlobalMessageStateAndSoftDelete(t *testing.T) {
 	pool := openTestDB(t)
 	_, apiKey := createSourceFixture(t, pool)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	server := httptest.NewServer(httpapi.NewRouter("integration", pool, "", "test-encryption-key-that-is-long-enough", []string{"http://localhost:5173"}, logger))
+	server := httptest.NewServer(httpapi.NewRouter("integration", pool, "", "", "", "test-encryption-key-that-is-long-enough", []string{"http://localhost:5173"}, logger))
 	defer server.Close()
 	createReq, _ := http.NewRequest(http.MethodPost, server.URL+"/api/v1/messages", bytes.NewBufferString(`{"title":"global state"}`))
 	createReq.Header.Set("Authorization", "Bearer "+apiKey)

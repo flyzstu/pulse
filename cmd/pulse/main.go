@@ -46,7 +46,7 @@ func run() error {
 
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           httpapi.NewRouter(cfg.Version, db.Pool, cfg.VAPIDPublicKey, cfg.DataEncryptionKey, cfg.AllowedOrigins, logger),
+		Handler:           httpapi.NewRouter(cfg.Version, db.Pool, cfg.VAPIDPublicKey, cfg.VAPIDPrivateKey, cfg.VAPIDSubject, cfg.DataEncryptionKey, cfg.AllowedOrigins, logger),
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}

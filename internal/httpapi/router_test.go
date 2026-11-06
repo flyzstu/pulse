@@ -13,7 +13,7 @@ import (
 
 func newTestRouter() http.Handler {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	return NewRouter("test", nil, "", "", nil, logger)
+	return NewRouter("test", nil, "", "", "", "", nil, logger)
 }
 
 func TestHealthzReturnsContractResponseAndRequestID(t *testing.T) {

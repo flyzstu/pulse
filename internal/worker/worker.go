@@ -152,24 +152,22 @@ func (w *Worker) processDeliveries(ctx context.Context) error {
 			bodyStr = *item.Body
 		}
 
-		if item.TargetID != nil && item.TargetType != nil {
-			switch *item.TargetType {
-			case "bark":
-				clickURL := ""
-				if item.MessageID != nil {
-					clickURL = "https://pulse.fly97.fun:8443/inbox/" + item.MessageID.String()
-				}
+		if (item.TargetID != nil || item.DeviceID != nil) && item.TargetType != nil {
+			targetType := strings.ToLower(*item.TargetType)
+			types := strings.Split(targetType, ",")
+			clickURL := ""
+			if item.MessageID != nil {
+				clickURL = "https://pulse.fly97.fun:8443/inbox/" + item.MessageID.String()
+			}
+
+			if targetType == "bark" || hasType(types, "bark") {
 				resultErr = push.SendBark(ctx, item.TargetConfig, item.Title, bodyStr, item.Priority, item.ChannelSlug, clickURL, item.MessagePayload)
-			case "ntfy":
-				clickURL := ""
-				if item.MessageID != nil {
-					clickURL = "https://pulse.fly97.fun:8443/inbox/" + item.MessageID.String()
-				}
+			}
+			if targetType == "ntfy" || hasType(types, "ntfy") {
 				resultErr = push.SendNtfy(ctx, item.TargetConfig, item.Title, bodyStr, item.Priority, item.ChannelSlug, clickURL, item.MessagePayload)
-			case "webhook":
+			}
+			if targetType == "webhook" || hasType(types, "webhook") {
 				resultErr = push.SendWebhook(ctx, item.TargetConfig, item.Title, bodyStr, item.Priority, item.ChannelSlug, item.MessagePayload)
-			default:
-				resultErr = errors.New("unsupported delivery target type: " + *item.TargetType)
 			}
 			if resultErr == nil {
 				status = 200
@@ -356,4 +354,13 @@ func safeError(err error) string {
 		return message[:500]
 	}
 	return message
+}
+
+func hasType(list []string, target string) bool {
+	for _, item := range list {
+		if strings.TrimSpace(strings.ToLower(item)) == target {
+			return true
+		}
+	}
+	return false
 }

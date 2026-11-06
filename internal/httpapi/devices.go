@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/pulse/pulse-server/internal/push"
+	"github.com/pulse/pulse-server/internal/security"
 )
 
 type deviceRecord struct {
@@ -143,10 +144,7 @@ func registerDevice(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 
 		deliveryType := "webpush"
 		if req.DeliveryType != nil {
-			dtype := strings.ToLower(strings.TrimSpace(*req.DeliveryType))
-			if contains([]string{"webpush", "bark", "webhook", "all"}, dtype) {
-				deliveryType = dtype
-			}
+			deliveryType = strings.ToLower(strings.TrimSpace(*req.DeliveryType))
 		}
 		deliveryConfig := json.RawMessage("{}")
 		if req.DeliveryConfig != nil && len(*req.DeliveryConfig) > 0 {
@@ -250,12 +248,21 @@ func updateDevice(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.DeliveryType != nil {
-		dtype := strings.ToLower(strings.TrimSpace(*req.DeliveryType))
-		if !contains([]string{"webpush", "bark", "webhook", "all"}, dtype) {
-			writeError(w, r, 422, "validation_failed", "delivery_type must be one of 'webpush', 'bark', 'webhook', 'all'")
+		raw := strings.ToLower(strings.TrimSpace(*req.DeliveryType))
+		parts := strings.Split(raw, ",")
+		valid := true
+		for _, p := range parts {
+			trimmed := strings.TrimSpace(p)
+			if trimmed != "" && !contains([]string{"webpush", "bark", "ntfy", "webhook", "all"}, trimmed) {
+				valid = false
+				break
+			}
+		}
+		if !valid {
+			writeError(w, r, 422, "validation_failed", "delivery_type must contain valid channels ('webpush', 'bark', 'ntfy', 'webhook')")
 			return
 		}
-		x.DeliveryType = dtype
+		x.DeliveryType = raw
 	}
 
 	if req.DeliveryConfig != nil {
@@ -413,7 +420,7 @@ func updateDeviceSubscriptions(db *pgxpool.Pool, w http.ResponseWriter, r *http.
 	getDeviceSubscriptions(db, w, r)
 }
 
-func testDevice(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
+func testDevice(db *pgxpool.Pool, vapidPublicKey, vapidPrivateKey, vapidSubject, dataEncryptionKey string, w http.ResponseWriter, r *http.Request) {
 	id, ok := pathUUID(w, r, "device_id")
 	if !ok {
 		return
@@ -441,28 +448,54 @@ func testDevice(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 
 	var sendErr error
-	switch dev.DeliveryType {
-	case "bark":
+	types := strings.Split(dev.DeliveryType, ",")
+
+	hasBark := dev.DeliveryType == "bark" || dev.DeliveryType == "all" || contains(types, "bark")
+	hasWebhook := dev.DeliveryType == "webhook" || dev.DeliveryType == "all" || contains(types, "webhook")
+	hasNtfy := dev.DeliveryType == "ntfy" || dev.DeliveryType == "all" || contains(types, "ntfy")
+	hasWebPush := dev.DeliveryType == "webpush" || dev.DeliveryType == "all" || contains(types, "webpush")
+
+	if hasBark {
 		sendErr = push.SendBark(ctx, dev.DeliveryConfig, title, body, priority, "test", "", nil)
-	case "webhook":
+	} else if hasNtfy {
+		sendErr = push.SendNtfy(ctx, dev.DeliveryConfig, title, body, priority, "test", "", nil)
+	} else if hasWebhook {
 		sendErr = push.SendWebhook(ctx, dev.DeliveryConfig, title, body, priority, "test", map[string]any{"test": true})
-	default:
-		var cfg map[string]any
-		_ = json.Unmarshal(dev.DeliveryConfig, &cfg)
-		if cfg != nil && (cfg["bark_key"] != nil || cfg["device_key"] != nil) {
-			sendErr = push.SendBark(ctx, dev.DeliveryConfig, title, body, priority, "test", "", nil)
+	} else if hasWebPush {
+		var endpoint, p256dhEnc, authEnc string
+		err := db.QueryRow(r.Context(),
+			`SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE device_id=$1 AND disabled_at IS NULL ORDER BY created_at DESC LIMIT 1`, dev.ID).Scan(&endpoint, &p256dhEnc, &authEnc)
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				sendErr = errors.New("本机尚未开启 Web Push 推送或订阅已失效，请在浏览器中开启推送")
+			} else {
+				sendErr = err
+			}
+		} else if vapidPublicKey == "" || vapidPrivateKey == "" {
+			sendErr = errors.New("服务端未配置 VAPID 密钥，无法发送 Web Push")
 		} else {
-			var subExists bool
-			_ = db.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM push_subscriptions WHERE device_id=$1 AND disabled_at IS NULL)`, dev.ID).Scan(&subExists)
-			if !subExists {
-				sendErr = errors.New("no active push subscription found for this browser")
+			p256dh, err1 := security.Decrypt(dataEncryptionKey, p256dhEnc)
+			auth, err2 := security.Decrypt(dataEncryptionKey, authEnc)
+			if err1 != nil || err2 != nil {
+				sendErr = errors.New("无法解密 Web Push 订阅密钥")
+			} else {
+				payloadBytes, _ := json.Marshal(map[string]any{
+					"message_id": uuid.NewString(),
+					"title":      title,
+					"body":       body,
+					"priority":   priority,
+					"channel":    "general",
+				})
+				sendErr = push.Send(ctx, endpoint, p256dh, auth, string(payloadBytes), vapidSubject, vapidPublicKey, vapidPrivateKey)
 			}
 		}
+	} else {
+		sendErr = errors.New("未检测到启用的通知渠道")
 	}
 
 	if sendErr != nil {
 		writeError(w, r, http.StatusUnprocessableEntity, "test_failed", sendErr.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"success": true, "message": "Test notification delivered successfully"}})
+	writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"success": true, "message": "测试通知已成功发送"}})
 }

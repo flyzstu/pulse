@@ -191,7 +191,7 @@ func createMessage(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 			 FROM push_subscriptions p
 			 JOIN devices d ON d.id=p.device_id
 			 JOIN user_settings s ON s.singleton=true
-			 WHERE d.id = ANY($2) AND d.enabled AND s.push_enabled AND d.delivery_type IN ('webpush', 'all')
+			 WHERE d.id = ANY($2) AND d.enabled AND s.push_enabled AND (d.delivery_type = 'all' OR 'webpush' = ANY(string_to_array(d.delivery_type, ',')))
 			   AND p.disabled_at IS NULL
 			   AND (p.expiration_time IS NULL OR p.expiration_time>(extract(epoch FROM now())*1000)::bigint)`,
 			createdID, targetDeviceIDs)
@@ -203,8 +203,8 @@ func createMessage(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 			`INSERT INTO delivery_attempts(message_id, device_id, status)
 			 SELECT $1, d.id, 'pending'
 			 FROM devices d
-			 WHERE d.id = ANY($2) AND d.enabled AND d.delivery_type IN ('bark', 'webhook', 'all')
-			   AND (d.delivery_config->>'bark_key' IS NOT NULL OR d.delivery_config->>'device_key' IS NOT NULL OR d.delivery_config->>'webhook_url' IS NOT NULL)`,
+			 WHERE d.id = ANY($2) AND d.enabled AND (d.delivery_type = 'all' OR string_to_array(d.delivery_type, ',') && ARRAY['bark', 'ntfy', 'webhook'])
+			   AND (d.delivery_config->>'bark_key' IS NOT NULL OR d.delivery_config->>'device_key' IS NOT NULL OR d.delivery_config->>'webhook_url' IS NOT NULL OR d.delivery_config->>'topic' IS NOT NULL)`,
 			createdID, targetDeviceIDs)
 		if err != nil {
 			writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to queue targeted device delivery")
@@ -220,7 +220,7 @@ func createMessage(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 			 JOIN user_settings s ON s.singleton=true
 			 JOIN device_channel_subscriptions sub ON sub.device_id=d.id AND sub.channel_id=$2
 			 WHERE p.disabled_at IS NULL AND d.enabled AND s.push_enabled AND sub.enabled
-			   AND d.delivery_type IN ('webpush', 'all')
+			   AND (d.delivery_type = 'all' OR 'webpush' = ANY(string_to_array(d.delivery_type, ',')))
 			   AND array_position(ARRAY['low', 'normal', 'high', 'critical']::varchar[], $3::varchar) >= array_position(ARRAY['low', 'normal', 'high', 'critical']::varchar[], sub.min_priority)
 			   AND (p.expiration_time IS NULL OR p.expiration_time>(extract(epoch FROM now())*1000)::bigint)`,
 			createdID, channelID, req.Priority)
@@ -233,23 +233,12 @@ func createMessage(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 			 SELECT $1, d.id, 'pending'
 			 FROM devices d
 			 JOIN device_channel_subscriptions sub ON sub.device_id=d.id AND sub.channel_id=$2
-			 WHERE d.enabled AND sub.enabled AND d.delivery_type IN ('bark', 'webhook', 'all')
+			 WHERE d.enabled AND sub.enabled AND (d.delivery_type = 'all' OR string_to_array(d.delivery_type, ',') && ARRAY['bark', 'ntfy', 'webhook'])
 			   AND array_position(ARRAY['low', 'normal', 'high', 'critical']::varchar[], $3::varchar) >= array_position(ARRAY['low', 'normal', 'high', 'critical']::varchar[], sub.min_priority)
-			   AND (d.delivery_config->>'bark_key' IS NOT NULL OR d.delivery_config->>'device_key' IS NOT NULL OR d.delivery_config->>'webhook_url' IS NOT NULL)`,
+			   AND (d.delivery_config->>'bark_key' IS NOT NULL OR d.delivery_config->>'device_key' IS NOT NULL OR d.delivery_config->>'webhook_url' IS NOT NULL OR d.delivery_config->>'topic' IS NOT NULL)`,
 			createdID, channelID, req.Priority)
 		if err != nil {
 			writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to queue device delivery")
-			return
-		}
-		// Global delivery targets
-		_, err = tx.Exec(r.Context(),
-			`INSERT INTO delivery_attempts(message_id, target_id, status)
-			 SELECT $1, t.id, 'pending'
-			 FROM delivery_targets t
-			 WHERE t.enabled=true AND $2=ANY(t.priorities) AND (cardinality(t.channel_slugs)=0 OR $3=ANY(t.channel_slugs))`,
-			createdID, req.Priority, req.Channel)
-		if err != nil {
-			writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to queue target delivery")
 			return
 		}
 	}

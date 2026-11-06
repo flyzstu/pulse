@@ -49,7 +49,7 @@ func insertManagementEvent(r *http.Request, tx pgx.Tx, eventType, aggregateType 
 	return err
 }
 
-func registerManagementRoutes(r chi.Router, db *pgxpool.Pool) {
+func registerManagementRoutes(r chi.Router, db *pgxpool.Pool, vapidPublicKey, vapidPrivateKey, vapidSubject, dataEncryptionKey string) {
 	r.Get("/sources", func(w http.ResponseWriter, r *http.Request) { listSources(db, w, r) })
 	r.Post("/sources", func(w http.ResponseWriter, r *http.Request) { createSource(db, w, r) })
 	r.Get("/sources/{source_id}", func(w http.ResponseWriter, r *http.Request) { getSource(db, w, r) })
@@ -67,7 +67,7 @@ func registerManagementRoutes(r chi.Router, db *pgxpool.Pool) {
 	r.Delete("/devices/{device_id}", func(w http.ResponseWriter, r *http.Request) { revokeDevice(db, w, r) })
 	r.Get("/devices/{device_id}/subscriptions", func(w http.ResponseWriter, r *http.Request) { getDeviceSubscriptions(db, w, r) })
 	r.Put("/devices/{device_id}/subscriptions", func(w http.ResponseWriter, r *http.Request) { updateDeviceSubscriptions(db, w, r) })
-	r.Post("/devices/{device_id}/test", func(w http.ResponseWriter, r *http.Request) { testDevice(db, w, r) })
+	r.Post("/devices/{device_id}/test", func(w http.ResponseWriter, r *http.Request) { testDevice(db, vapidPublicKey, vapidPrivateKey, vapidSubject, dataEncryptionKey, w, r) })
 }
 
 func listSources(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
