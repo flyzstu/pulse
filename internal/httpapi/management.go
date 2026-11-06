@@ -62,10 +62,12 @@ func registerManagementRoutes(r chi.Router, db *pgxpool.Pool) {
 	r.Delete("/channels/{channel_id}", func(w http.ResponseWriter, r *http.Request) { deleteChannel(db, w, r) })
 	r.Get("/devices", func(w http.ResponseWriter, r *http.Request) { listDevices(db, w, r) })
 	r.Post("/devices/register", func(w http.ResponseWriter, r *http.Request) { registerDevice(db, w, r) })
+	r.Post("/devices", func(w http.ResponseWriter, r *http.Request) { registerDevice(db, w, r) })
 	r.Patch("/devices/{device_id}", func(w http.ResponseWriter, r *http.Request) { updateDevice(db, w, r) })
 	r.Delete("/devices/{device_id}", func(w http.ResponseWriter, r *http.Request) { revokeDevice(db, w, r) })
 	r.Get("/devices/{device_id}/subscriptions", func(w http.ResponseWriter, r *http.Request) { getDeviceSubscriptions(db, w, r) })
 	r.Put("/devices/{device_id}/subscriptions", func(w http.ResponseWriter, r *http.Request) { updateDeviceSubscriptions(db, w, r) })
+	r.Post("/devices/{device_id}/test", func(w http.ResponseWriter, r *http.Request) { testDevice(db, w, r) })
 }
 
 func listSources(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {

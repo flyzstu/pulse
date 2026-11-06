@@ -1,4 +1,4 @@
-# Pulse API 开发者文档 (v0.2.0)
+# Pulse API 开发者文档 (v0.3.0)
 
 > **Pulse** 是一个私有单用户通知中心与事件路由器。外部系统、脚本、Agent 与监控报警通过 REST API 接入，支持 Web Push (PWA)、iOS Bark（关键报警）、ntfy 以及自定义 Webhook 的多通道并发与定向投递。
 
@@ -16,7 +16,7 @@
   - [2.3 消息详情 (GET /messages/{id})](#23-消息详情-get-messagesid)
   - [2.4 更新消息状态 (PATCH /messages/{id})](#24-更新消息状态-patch-messagesid)
   - [2.5 删除消息 (DELETE /messages/{id})](#25-删除消息-delete-messagesid)
-- [三、 设备管理与订阅接口 (Devices API - v0.2.0 新增)](#三-设备管理与订阅接口-devices-api---v020-新增)
+- [三、 接收端管理与订阅接口 (Targets & Devices API)](#三-接收端管理与订阅接口-targets--devices-api)
   - [3.1 设备列表 (GET /devices)](#31-设备列表-get-devices)
   - [3.2 设备注册 (POST /devices/register)](#32-设备注册-post-devicesregister)
   - [3.3 修改设备配置与通知渠道 (PATCH /devices/{id})](#33-修改设备配置与通知渠道-patch-devicesid)

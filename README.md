@@ -42,7 +42,7 @@ Authoritative 接口契约定义于 `docs/contracts/`，完整开发者调用文
 
 ---
 
-## 核心演进与能力体系 (v0.2.0)
+## 核心演进与能力体系 (v0.3.0)
 
 1. **多通道并发扇出与定向投递**：
    - 支持向特定目标设备（`devices: ["iphone-main"]`）精准定向投递；
@@ -68,7 +68,7 @@ Authoritative 接口契约定义于 `docs/contracts/`，完整开发者调用文
 | `PULSE_HTTP_ADDR` | 否 | `:8080` | HTTP 监听端口与地址 |
 | `PULSE_DATABASE_URL` | **是** | — | PostgreSQL 连接串 (`postgres://user:pass@host:5432/dbname`) |
 | `PULSE_MIGRATIONS_DIR` | 否 | `migrations` | SQL 迁移文件目录路径 |
-| `PULSE_VERSION` | 否 | `v0.2.0` | 健康检查与状态接口上报的版本号 |
+| `PULSE_VERSION` | 否 | `v0.3.0` | 健康检查与状态接口上报的版本号 |
 | `PULSE_LOG_LEVEL` | 否 | `info` | 日志级别：`debug` / `info` / `warn` / `error` |
 | `PULSE_ALLOWED_ORIGINS` | 否 | — | 附加跨域白名单（逗号分隔，如本地开发 `http://localhost:5173`） |
 | `PULSE_SESSION_TOKEN` | 否 | — | 控制台初始 Bootstrap 会话密钥（存哈希一次性初始化） |

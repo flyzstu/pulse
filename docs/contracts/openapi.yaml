@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Pulse Personal Notification Hub API
-  version: 0.2.0
+  version: 0.3.0
   summary: Single-user personal notification hub API
   description: |
     Pulse is a single-user notification hub. Message state is global across all

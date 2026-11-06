@@ -28,9 +28,12 @@ func TestSendBark(t *testing.T) {
 	}
 	cfgBytes, _ := json.Marshal(cfg)
 
-	err := SendBark(context.Background(), cfgBytes, "Critical Alert", "Database is down", "critical", "alerts")
+	err := SendBark(context.Background(), cfgBytes, "Critical Alert", "Database is down", "critical", "alerts", "https://pulse.fly97.fun:8443/inbox/123")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
+	}
+	if receivedBody["url"] != "https://pulse.fly97.fun:8443/inbox/123" {
+		t.Errorf("expected url in bark payload, got %v", receivedBody["url"])
 	}
 
 	if receivedBody["device_key"] != "test_device_key" {

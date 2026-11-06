@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/pulse/pulse-server/internal/push"
 )
 
 type deviceRecord struct {
@@ -75,11 +77,13 @@ func listDevices(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 
 func registerDevice(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		InstallationID string  `json:"installation_id"`
-		Name           string  `json:"name"`
-		Platform       string  `json:"platform"`
-		UserAgent      *string `json:"user_agent,omitempty"`
-		Identifier     *string `json:"identifier,omitempty"`
+		InstallationID string           `json:"installation_id"`
+		Name           string           `json:"name"`
+		Platform       string           `json:"platform"`
+		UserAgent      *string          `json:"user_agent,omitempty"`
+		Identifier     *string          `json:"identifier,omitempty"`
+		DeliveryType   *string          `json:"delivery_type,omitempty"`
+		DeliveryConfig *json.RawMessage `json:"delivery_config,omitempty"`
 	}
 	if decodeJSON(r, &req) != nil || len(req.InstallationID) < 8 || len(req.InstallationID) > 128 || !contains([]string{"web", "ios_pwa", "android_pwa", "desktop_pwa", "unknown"}, req.Platform) {
 		writeError(w, r, 422, "validation_failed", "Invalid device fields")
@@ -137,11 +141,26 @@ func registerDevice(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 			name = name[:100]
 		}
 
+		deliveryType := "webpush"
+		if req.DeliveryType != nil {
+			dtype := strings.ToLower(strings.TrimSpace(*req.DeliveryType))
+			if contains([]string{"webpush", "bark", "webhook", "all"}, dtype) {
+				deliveryType = dtype
+			}
+		}
+		deliveryConfig := json.RawMessage("{}")
+		if req.DeliveryConfig != nil && len(*req.DeliveryConfig) > 0 {
+			var testMap map[string]any
+			if json.Unmarshal(*req.DeliveryConfig, &testMap) == nil {
+				deliveryConfig = *req.DeliveryConfig
+			}
+		}
+
 		err = tx.QueryRow(r.Context(),
 			`INSERT INTO devices (installation_id, name, identifier, platform, user_agent, delivery_type, delivery_config) 
-			 VALUES ($1, $2, $3, $4, $5, 'webpush', '{}') 
+			 VALUES ($1, $2, $3, $4, $5, $6, $7) 
 			 RETURNING id, installation_id, name, identifier, platform, user_agent, enabled, delivery_type, delivery_config, last_seen_at, created_at`,
-			req.InstallationID, name, identifier, req.Platform, req.UserAgent).Scan(
+			req.InstallationID, name, identifier, req.Platform, req.UserAgent, deliveryType, deliveryConfig).Scan(
 			&x.ID, &x.InstallationID, &x.Name, &x.Identifier, &x.Platform, &x.UserAgent, &x.Enabled, &x.DeliveryType, &x.DeliveryConfig, &x.LastSeenAt, &x.CreatedAt)
 		if err != nil {
 			writeError(w, r, 500, "internal_error", "Unable to register new device")
@@ -392,4 +411,58 @@ func updateDeviceSubscriptions(db *pgxpool.Pool, w http.ResponseWriter, r *http.
 
 	// Return full list
 	getDeviceSubscriptions(db, w, r)
+}
+
+func testDevice(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
+	id, ok := pathUUID(w, r, "device_id")
+	if !ok {
+		return
+	}
+	var dev deviceRecord
+	err := db.QueryRow(r.Context(),
+		`SELECT id, installation_id, name, identifier, platform, user_agent, enabled, delivery_type, delivery_config, last_seen_at, created_at 
+		 FROM devices 
+		 WHERE id = $1 AND revoked_at IS NULL`, id).Scan(
+		&dev.ID, &dev.InstallationID, &dev.Name, &dev.Identifier, &dev.Platform, &dev.UserAgent, &dev.Enabled, &dev.DeliveryType, &dev.DeliveryConfig, &dev.LastSeenAt, &dev.CreatedAt)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, r, http.StatusNotFound, "not_found", "Device not found")
+		} else {
+			writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to load device")
+		}
+		return
+	}
+
+	title := "Pulse 测试通知"
+	body := "这是一条来自 Pulse 的接收端联通性测试消息。"
+	priority := "normal"
+
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+
+	var sendErr error
+	switch dev.DeliveryType {
+	case "bark":
+		sendErr = push.SendBark(ctx, dev.DeliveryConfig, title, body, priority, "test", "")
+	case "webhook":
+		sendErr = push.SendWebhook(ctx, dev.DeliveryConfig, title, body, priority, "test", map[string]any{"test": true})
+	default:
+		var cfg map[string]any
+		_ = json.Unmarshal(dev.DeliveryConfig, &cfg)
+		if cfg != nil && (cfg["bark_key"] != nil || cfg["device_key"] != nil) {
+			sendErr = push.SendBark(ctx, dev.DeliveryConfig, title, body, priority, "test", "")
+		} else {
+			var subExists bool
+			_ = db.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM push_subscriptions WHERE device_id=$1 AND disabled_at IS NULL)`, dev.ID).Scan(&subExists)
+			if !subExists {
+				sendErr = errors.New("no active push subscription found for this browser")
+			}
+		}
+	}
+
+	if sendErr != nil {
+		writeError(w, r, http.StatusUnprocessableEntity, "test_failed", sendErr.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"success": true, "message": "Test notification delivered successfully"}})
 }

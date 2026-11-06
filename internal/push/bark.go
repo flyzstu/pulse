@@ -22,7 +22,7 @@ type BarkConfig struct {
 	Badge     *int   `json:"badge"`
 }
 
-func SendBark(ctx context.Context, configJSON []byte, title, body, priority, channel string) error {
+func SendBark(ctx context.Context, configJSON []byte, title, body, priority, channel, clickURL string) error {
 	var cfg BarkConfig
 	if err := json.Unmarshal(configJSON, &cfg); err != nil {
 		return fmt.Errorf("invalid bark config: %w", err)
@@ -62,6 +62,9 @@ func SendBark(ctx context.Context, configJSON []byte, title, body, priority, cha
 		"body":       bodyText,
 		"level":      level,
 		"group":      group,
+	}
+	if clickURL != "" {
+		payload["url"] = clickURL
 	}
 	if cfg.Call {
 		payload["call"] = "1"
