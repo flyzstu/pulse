@@ -22,7 +22,7 @@ type BarkConfig struct {
 	Badge     *int   `json:"badge"`
 }
 
-func SendBark(ctx context.Context, configJSON []byte, title, body, priority, channel, clickURL string) error {
+func SendBark(ctx context.Context, configJSON []byte, title, body, priority, channel, clickURL string, messagePayload map[string]any) error {
 	var cfg BarkConfig
 	if err := json.Unmarshal(configJSON, &cfg); err != nil {
 		return fmt.Errorf("invalid bark config: %w", err)
@@ -77,6 +77,15 @@ func SendBark(ctx context.Context, configJSON []byte, title, body, priority, cha
 	}
 	if cfg.Badge != nil {
 		payload["badge"] = *cfg.Badge
+	}
+
+	// 透传来自 message.payload["bark"] 的高级特性 (sound, call, volume, badge, icon, group, copy, automaticallyCopy, isArchive, level, url 等)
+	if messagePayload != nil {
+		if barkExtra, ok := messagePayload["bark"].(map[string]any); ok {
+			for k, v := range barkExtra {
+				payload[k] = v
+			}
+		}
 	}
 
 	data, err := json.Marshal(payload)

@@ -443,14 +443,14 @@ func testDevice(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 	var sendErr error
 	switch dev.DeliveryType {
 	case "bark":
-		sendErr = push.SendBark(ctx, dev.DeliveryConfig, title, body, priority, "test", "")
+		sendErr = push.SendBark(ctx, dev.DeliveryConfig, title, body, priority, "test", "", nil)
 	case "webhook":
 		sendErr = push.SendWebhook(ctx, dev.DeliveryConfig, title, body, priority, "test", map[string]any{"test": true})
 	default:
 		var cfg map[string]any
 		_ = json.Unmarshal(dev.DeliveryConfig, &cfg)
 		if cfg != nil && (cfg["bark_key"] != nil || cfg["device_key"] != nil) {
-			sendErr = push.SendBark(ctx, dev.DeliveryConfig, title, body, priority, "test", "")
+			sendErr = push.SendBark(ctx, dev.DeliveryConfig, title, body, priority, "test", "", nil)
 		} else {
 			var subExists bool
 			_ = db.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM push_subscriptions WHERE device_id=$1 AND disabled_at IS NULL)`, dev.ID).Scan(&subExists)

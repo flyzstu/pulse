@@ -159,7 +159,7 @@ func (w *Worker) processDeliveries(ctx context.Context) error {
 				if item.MessageID != nil {
 					clickURL = "https://pulse.fly97.fun:8443/inbox/" + item.MessageID.String()
 				}
-				resultErr = push.SendBark(ctx, item.TargetConfig, item.Title, bodyStr, item.Priority, item.ChannelSlug, clickURL)
+				resultErr = push.SendBark(ctx, item.TargetConfig, item.Title, bodyStr, item.Priority, item.ChannelSlug, clickURL, item.MessagePayload)
 			case "ntfy":
 				clickURL := ""
 				if item.MessageID != nil {

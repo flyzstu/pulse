@@ -202,6 +202,40 @@ POST /api/v1/messages
 }
 ```
 
+
+#### 2.1.2 Bark 高级特性透传支持 (Sound, Call, Copy, Group, Icon, Badge)
+当接收端为 `bark` 时，除了系统默认映射的参数与直达链接外，可以在 `POST /api/v1/messages` 的 `payload.bark` 节点中传入 Bark 官方支持的高级特性：
+- **`sound`**: 自定义铃声名称（如 `alarm.caf`、`minuet.caf`、`chime.caf`、`glass.caf` 等）
+- **`call`**: 持续大音量响铃 30 秒（传入 `"1"`）
+- **`volume`**: 自定义音量（`0` 到 `10` 的整数）
+- **`copy`**: 点击通知或自动复制到剪贴板的文本（如验证码）
+- **`automaticallyCopy`**: 收到通知自动复制到剪贴板（传入 `"1"`）
+- **`badge`**: 设置 App 角标未读数字（如 `1`）
+- **`icon`**: 自定义通知左侧圆形图标 URL
+- **`group`**: 自定义通知折叠分组名称
+- **`isArchive`**: 是否保存到 Bark 本地历史记录（`"1"` 保存，`"0"` 不保存）
+- **`url`**: 自定义点击跳转链接（若不填，Pulse 默认自动注入当前消息的收件箱详情链接）
+
+**发送带 Bark 自动复制验证码与持续响铃的示例**：
+```json
+POST /api/v1/messages
+{
+  "title": "二要素验证码",
+  "body": "您的登录验证码是 952700，5分钟内有效。",
+  "channel": "general",
+  "priority": "critical",
+  "payload": {
+    "bark": {
+      "copy": "952700",
+      "automaticallyCopy": "1",
+      "sound": "alarm.caf",
+      "call": "1",
+      "group": "2FA",
+      "badge": 1
+    }
+  }
+}
+```
 ---
 
 ### 2.2 消息列表查询 (GET /messages)
