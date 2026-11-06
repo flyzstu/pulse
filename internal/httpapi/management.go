@@ -349,7 +349,11 @@ func deleteChannel(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	tag, err := db.Exec(r.Context(), `DELETE FROM channels WHERE id=$1 AND slug<>'general'`, id)
-	if err != nil || tag.RowsAffected() == 0 {
+	if err != nil {
+		writeError(w, r, 500, "internal_error", "Unable to delete channel: "+err.Error())
+		return
+	}
+	if tag.RowsAffected() == 0 {
 		writeError(w, r, 404, "not_found", "Channel not found")
 		return
 	}
