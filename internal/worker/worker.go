@@ -152,27 +152,7 @@ func (w *Worker) processDeliveries(ctx context.Context) error {
 			bodyStr = *item.Body
 		}
 
-		if (item.TargetID != nil || item.DeviceID != nil) && item.TargetType != nil {
-			targetType := strings.ToLower(*item.TargetType)
-			types := strings.Split(targetType, ",")
-			clickURL := ""
-			if item.MessageID != nil {
-				clickURL = "https://pulse.fly97.fun:8443/inbox/" + item.MessageID.String()
-			}
-
-			if targetType == "bark" || hasType(types, "bark") {
-				resultErr = push.SendBark(ctx, item.TargetConfig, item.Title, bodyStr, item.Priority, item.ChannelSlug, clickURL, item.MessagePayload)
-			}
-			if targetType == "ntfy" || hasType(types, "ntfy") {
-				resultErr = push.SendNtfy(ctx, item.TargetConfig, item.Title, bodyStr, item.Priority, item.ChannelSlug, clickURL, item.MessagePayload)
-			}
-			if targetType == "webhook" || hasType(types, "webhook") {
-				resultErr = push.SendWebhook(ctx, item.TargetConfig, item.Title, bodyStr, item.Priority, item.ChannelSlug, item.MessagePayload)
-			}
-			if resultErr == nil {
-				status = 200
-			}
-		} else if item.SubscriptionID != nil {
+		if item.SubscriptionID != nil {
 			if w.vapidPublic == "" || w.vapidPrivate == "" {
 				resultErr = errors.New("VAPID keys are not configured")
 			} else {
@@ -191,6 +171,26 @@ func (w *Worker) processDeliveries(ctx context.Context) error {
 						}
 					}
 				}
+			}
+		} else if (item.TargetID != nil || item.DeviceID != nil) && item.TargetType != nil {
+			targetType := strings.ToLower(*item.TargetType)
+			types := strings.Split(targetType, ",")
+			clickURL := ""
+			if item.MessageID != nil {
+				clickURL = "https://pulse.fly97.fun:8443/inbox/" + item.MessageID.String()
+			}
+
+			if targetType == "bark" || hasType(types, "bark") {
+				resultErr = push.SendBark(ctx, item.TargetConfig, item.Title, bodyStr, item.Priority, item.ChannelSlug, clickURL, item.MessagePayload)
+			}
+			if targetType == "ntfy" || hasType(types, "ntfy") {
+				resultErr = push.SendNtfy(ctx, item.TargetConfig, item.Title, bodyStr, item.Priority, item.ChannelSlug, clickURL, item.MessagePayload)
+			}
+			if targetType == "webhook" || hasType(types, "webhook") {
+				resultErr = push.SendWebhook(ctx, item.TargetConfig, item.Title, bodyStr, item.Priority, item.ChannelSlug, item.MessagePayload)
+			}
+			if resultErr == nil {
+				status = 200
 			}
 		}
 		if resultErr == nil {
