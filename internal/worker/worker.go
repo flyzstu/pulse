@@ -180,15 +180,23 @@ func (w *Worker) processDeliveries(ctx context.Context) error {
 				clickURL = "https://pulse.fly97.fun:8443/inbox/" + item.MessageID.String()
 			}
 
+			var errs []error
 			if targetType == "bark" || hasType(types, "bark") {
-				resultErr = push.SendBark(ctx, item.TargetConfig, item.Title, bodyStr, item.Priority, item.ChannelSlug, clickURL, item.MessagePayload)
+				if err := push.SendBark(ctx, item.TargetConfig, item.Title, bodyStr, item.Priority, item.ChannelSlug, clickURL, item.MessagePayload); err != nil {
+					errs = append(errs, fmt.Errorf("bark: %w", err))
+				}
 			}
 			if targetType == "ntfy" || hasType(types, "ntfy") {
-				resultErr = push.SendNtfy(ctx, item.TargetConfig, item.Title, bodyStr, item.Priority, item.ChannelSlug, clickURL, item.MessagePayload)
+				if err := push.SendNtfy(ctx, item.TargetConfig, item.Title, bodyStr, item.Priority, item.ChannelSlug, clickURL, item.MessagePayload); err != nil {
+					errs = append(errs, fmt.Errorf("ntfy: %w", err))
+				}
 			}
 			if targetType == "webhook" || hasType(types, "webhook") {
-				resultErr = push.SendWebhook(ctx, item.TargetConfig, item.Title, bodyStr, item.Priority, item.ChannelSlug, item.MessagePayload)
+				if err := push.SendWebhook(ctx, item.TargetConfig, item.Title, bodyStr, item.Priority, item.ChannelSlug, item.MessagePayload); err != nil {
+					errs = append(errs, fmt.Errorf("webhook: %w", err))
+				}
 			}
+			resultErr = errors.Join(errs...)
 			if resultErr == nil {
 				status = 200
 			}

@@ -637,8 +637,9 @@ func parseLimit(raw string, defaultValue, max int) (int, error) {
 	return n, nil
 }
 func contains(values []string, value string) bool {
+	target := strings.TrimSpace(strings.ToLower(value))
 	for _, candidate := range values {
-		if candidate == value {
+		if strings.TrimSpace(strings.ToLower(candidate)) == target {
 			return true
 		}
 	}

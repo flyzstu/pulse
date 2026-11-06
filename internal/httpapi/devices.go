@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -455,29 +456,45 @@ func testDevice(db *pgxpool.Pool, vapidPublicKey, vapidPrivateKey, vapidSubject,
 	hasNtfy := dev.DeliveryType == "ntfy" || dev.DeliveryType == "all" || contains(types, "ntfy")
 	hasWebPush := dev.DeliveryType == "webpush" || dev.DeliveryType == "all" || contains(types, "webpush")
 
+	var errs []error
+	testedAny := false
+
 	if hasBark {
-		sendErr = push.SendBark(ctx, dev.DeliveryConfig, title, body, priority, "test", "", nil)
-	} else if hasNtfy {
-		sendErr = push.SendNtfy(ctx, dev.DeliveryConfig, title, body, priority, "test", "", nil)
-	} else if hasWebhook {
-		sendErr = push.SendWebhook(ctx, dev.DeliveryConfig, title, body, priority, "test", map[string]any{"test": true})
-	} else if hasWebPush {
+		testedAny = true
+		if err := push.SendBark(ctx, dev.DeliveryConfig, title, body, priority, "test", "", nil); err != nil {
+			errs = append(errs, fmt.Errorf("Bark 测试失败: %w", err))
+		}
+	}
+	if hasNtfy {
+		testedAny = true
+		if err := push.SendNtfy(ctx, dev.DeliveryConfig, title, body, priority, "test", "", nil); err != nil {
+			errs = append(errs, fmt.Errorf("ntfy 测试失败: %w", err))
+		}
+	}
+	if hasWebhook {
+		testedAny = true
+		if err := push.SendWebhook(ctx, dev.DeliveryConfig, title, body, priority, "test", map[string]any{"test": true}); err != nil {
+			errs = append(errs, fmt.Errorf("Webhook 测试失败: %w", err))
+		}
+	}
+	if hasWebPush {
+		testedAny = true
 		var endpoint, p256dhEnc, authEnc string
 		err := db.QueryRow(r.Context(),
 			`SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE device_id=$1 AND disabled_at IS NULL ORDER BY created_at DESC LIMIT 1`, dev.ID).Scan(&endpoint, &p256dhEnc, &authEnc)
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
-				sendErr = errors.New("本机尚未开启 Web Push 推送或订阅已失效，请在浏览器中开启推送")
+				errs = append(errs, errors.New("Web Push 测试失败: 本机尚未开启推送或订阅已失效，请在浏览器中开启推送"))
 			} else {
-				sendErr = err
+				errs = append(errs, fmt.Errorf("Web Push 测试失败: %w", err))
 			}
 		} else if vapidPublicKey == "" || vapidPrivateKey == "" {
-			sendErr = errors.New("服务端未配置 VAPID 密钥，无法发送 Web Push")
+			errs = append(errs, errors.New("Web Push 测试失败: 服务端未配置 VAPID 密钥"))
 		} else {
 			p256dh, err1 := security.Decrypt(dataEncryptionKey, p256dhEnc)
 			auth, err2 := security.Decrypt(dataEncryptionKey, authEnc)
 			if err1 != nil || err2 != nil {
-				sendErr = errors.New("无法解密 Web Push 订阅密钥")
+				errs = append(errs, errors.New("Web Push 测试失败: 无法解密订阅密钥"))
 			} else {
 				payloadBytes, _ := json.Marshal(map[string]any{
 					"message_id": uuid.NewString(),
@@ -486,11 +503,17 @@ func testDevice(db *pgxpool.Pool, vapidPublicKey, vapidPrivateKey, vapidSubject,
 					"priority":   priority,
 					"channel":    "general",
 				})
-				sendErr = push.Send(ctx, endpoint, p256dh, auth, string(payloadBytes), vapidSubject, vapidPublicKey, vapidPrivateKey)
+				if err := push.Send(ctx, endpoint, p256dh, auth, string(payloadBytes), vapidSubject, vapidPublicKey, vapidPrivateKey); err != nil {
+					errs = append(errs, fmt.Errorf("Web Push 测试失败: %w", err))
+				}
 			}
 		}
-	} else {
+	}
+
+	if !testedAny {
 		sendErr = errors.New("未检测到启用的通知渠道")
+	} else {
+		sendErr = errors.Join(errs...)
 	}
 
 	if sendErr != nil {
