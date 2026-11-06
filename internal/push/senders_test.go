@@ -68,9 +68,23 @@ func TestSendNtfy(t *testing.T) {
 	}
 	cfgBytes, _ := json.Marshal(cfg)
 
-	err := SendNtfy(context.Background(), cfgBytes, "High Warning", "Memory 90%", "high", "general")
+	extraPayload := map[string]any{
+		"ntfy": map[string]any{
+			"tags": []string{"fire", "skull"},
+			"actions": []map[string]any{
+				{"action": "view", "label": "Open Grafana", "url": "https://grafana.example.com"},
+			},
+		},
+	}
+	err := SendNtfy(context.Background(), cfgBytes, "High Warning", "Memory 90%", "high", "general", "https://pulse.fly97.fun:8443/inbox/123", extraPayload)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
+	}
+	if receivedBody["click"] != "https://pulse.fly97.fun:8443/inbox/123" {
+		t.Errorf("expected click url, got %v", receivedBody["click"])
+	}
+	if actions, ok := receivedBody["actions"].([]any); !ok || len(actions) != 1 {
+		t.Errorf("expected actions to be passed through, got %v", receivedBody["actions"])
 	}
 
 	if authHeader != "Bearer tk_secret123" {

@@ -18,7 +18,7 @@ type NtfyConfig struct {
 	Token  string `json:"token"`
 }
 
-func SendNtfy(ctx context.Context, configJSON []byte, title, body, priority, channel string) error {
+func SendNtfy(ctx context.Context, configJSON []byte, title, body, priority, channel, clickURL string, messagePayload map[string]any) error {
 	var cfg NtfyConfig
 	if err := json.Unmarshal(configJSON, &cfg); err != nil {
 		return fmt.Errorf("invalid ntfy config: %w", err)
@@ -52,6 +52,18 @@ func SendNtfy(ctx context.Context, configJSON []byte, title, body, priority, cha
 		"message":  body,
 		"priority": priorityInt,
 		"tags":     tags,
+	}
+	if clickURL != "" {
+		payload["click"] = clickURL
+	}
+
+	// 透传来自 message.payload["ntfy"] 的高级特性 (actions, tags, attach, icon, click, email 等)
+	if messagePayload != nil {
+		if ntfyExtra, ok := messagePayload["ntfy"].(map[string]any); ok {
+			for k, v := range ntfyExtra {
+				payload[k] = v
+			}
+		}
 	}
 
 	data, err := json.Marshal(payload)

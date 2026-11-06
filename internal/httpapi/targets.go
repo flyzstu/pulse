@@ -307,7 +307,7 @@ func testDeliveryTarget(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request
 	case "bark":
 		sendErr = push.SendBark(ctx, item.Config, title, body, priority, "test", "")
 	case "ntfy":
-		sendErr = push.SendNtfy(ctx, item.Config, title, body, priority, "test")
+		sendErr = push.SendNtfy(ctx, item.Config, title, body, priority, "test", "", nil)
 	case "webhook":
 		sendErr = push.SendWebhook(ctx, item.Config, title, body, priority, "test", map[string]any{"test": true})
 	default:
