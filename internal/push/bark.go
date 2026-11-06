@@ -13,19 +13,27 @@ import (
 )
 
 type BarkConfig struct {
-	Server    string `json:"server"`
-	DeviceKey string `json:"device_key"`
-	Call      bool   `json:"call"`
-	Volume    *int   `json:"volume"`
-	Sound     string `json:"sound"`
-	Group     string `json:"group"`
-	Badge     *int   `json:"badge"`
+	Server     string `json:"server"`
+	BarkServer string `json:"bark_server"`
+	DeviceKey  string `json:"device_key"`
+	BarkKey    string `json:"bark_key"`
+	Call       bool   `json:"call"`
+	Volume     *int   `json:"volume"`
+	Sound      string `json:"sound"`
+	Group      string `json:"group"`
+	Badge      *int   `json:"badge"`
 }
 
 func SendBark(ctx context.Context, configJSON []byte, title, body, priority, channel, clickURL string, messagePayload map[string]any) error {
 	var cfg BarkConfig
 	if err := json.Unmarshal(configJSON, &cfg); err != nil {
 		return fmt.Errorf("invalid bark config: %w", err)
+	}
+	if cfg.BarkKey != "" {
+		cfg.DeviceKey = cfg.BarkKey
+	}
+	if cfg.BarkServer != "" {
+		cfg.Server = cfg.BarkServer
 	}
 	cfg.DeviceKey = strings.TrimSpace(cfg.DeviceKey)
 	if cfg.DeviceKey == "" {

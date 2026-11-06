@@ -13,15 +13,27 @@ import (
 )
 
 type NtfyConfig struct {
-	Server string `json:"server"`
-	Topic  string `json:"topic"`
-	Token  string `json:"token"`
+	Server     string `json:"server"`
+	NtfyServer string `json:"ntfy_server"`
+	Topic      string `json:"topic"`
+	NtfyTopic  string `json:"ntfy_topic"`
+	Token      string `json:"token"`
+	NtfyToken  string `json:"ntfy_token"`
 }
 
 func SendNtfy(ctx context.Context, configJSON []byte, title, body, priority, channel, clickURL string, messagePayload map[string]any) error {
 	var cfg NtfyConfig
 	if err := json.Unmarshal(configJSON, &cfg); err != nil {
 		return fmt.Errorf("invalid ntfy config: %w", err)
+	}
+	if cfg.NtfyTopic != "" {
+		cfg.Topic = cfg.NtfyTopic
+	}
+	if cfg.NtfyServer != "" {
+		cfg.Server = cfg.NtfyServer
+	}
+	if cfg.NtfyToken != "" {
+		cfg.Token = cfg.NtfyToken
 	}
 	cfg.Topic = strings.TrimSpace(cfg.Topic)
 	if cfg.Topic == "" {

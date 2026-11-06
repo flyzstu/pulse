@@ -26,6 +26,7 @@ type Worker struct {
 	vapidPrivate      string
 	vapidSubject      string
 	dataEncryptionKey string
+	pushSender        func(ctx context.Context, endpoint, p256dh, auth, payload, subject, publicKey, privateKey string) error
 }
 
 type delivery struct {
@@ -100,6 +101,18 @@ func (w *Worker) Run(ctx context.Context) {
 		}
 	}
 }
+func (w *Worker) ProcessDeliveriesOnce(ctx context.Context) error {
+	return w.processDeliveries(ctx)
+}
+
+func (w *Worker) ProcessOutboxOnce(ctx context.Context) error {
+	return w.processOutbox(ctx)
+}
+func (w *Worker) SetPushSender(fn func(ctx context.Context, endpoint, p256dh, auth, payload, subject, publicKey, privateKey string) error) {
+	w.pushSender = fn
+}
+
+
 
 func (w *Worker) processOutbox(ctx context.Context) error {
 	tx, err := w.db.Begin(ctx)
@@ -164,7 +177,11 @@ func (w *Worker) processDeliveries(ctx context.Context) error {
 					if decryptErr != nil {
 						resultErr = errors.New("unable to decrypt push subscription")
 					} else {
-						responseErr := push.Send(ctx, item.Endpoint, p256dh, auth, string(item.Payload), w.vapidSubject, w.vapidPublic, w.vapidPrivate)
+						sendFn := w.pushSender
+						if sendFn == nil {
+							sendFn = push.Send
+						}
+						responseErr := sendFn(ctx, item.Endpoint, p256dh, auth, string(item.Payload), w.vapidSubject, w.vapidPublic, w.vapidPrivate)
 						resultErr = responseErr
 						if responseErr == nil {
 							status = 201

@@ -13,15 +13,19 @@ import (
 )
 
 type WebhookConfig struct {
-	URL     string            `json:"url"`
-	Method  string            `json:"method"`
-	Headers map[string]string `json:"headers"`
+	URL        string            `json:"url"`
+	WebhookURL string            `json:"webhook_url"`
+	Method     string            `json:"method"`
+	Headers    map[string]string `json:"headers"`
 }
 
 func SendWebhook(ctx context.Context, configJSON []byte, title, body, priority, channel string, messagePayload map[string]any) error {
 	var cfg WebhookConfig
 	if err := json.Unmarshal(configJSON, &cfg); err != nil {
 		return fmt.Errorf("invalid webhook config: %w", err)
+	}
+	if cfg.URL == "" && cfg.WebhookURL != "" {
+		cfg.URL = cfg.WebhookURL
 	}
 	cfg.URL = strings.TrimSpace(cfg.URL)
 	if cfg.URL == "" {
