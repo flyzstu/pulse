@@ -164,6 +164,44 @@ curl -X POST https://pulse.fly97.fun:8443/api/v1/messages \
 }
 ```
 
+#### 2.1.1 ntfy 高级特性与操作按钮 (ntfy 透传)
+当你的接收端或外部通道包含 `ntfy` 时，除了系统默认映射的优先级与标签外，可以在 `POST /api/v1/messages` 的 `payload.ntfy` 节点中传入 ntfy 官方支持的所有高级特性：
+- **`actions`**: 交互式操作按钮（如 `view` 打开网页、`http` 直接触发自动化接口、`broadcast` Android 广播）
+- **`tags`**: 自定义 Emoji 标签（如 `["skull", "fire"]`）
+- **`attach`**: 附件 / 图片 URL（在通知内直接预览大图）
+- **`icon`**: 自定义通知图标 URL
+- **`click`**: 自定义点击跳转 URL（若不填，Pulse 默认自动注入当前消息的收件箱详情链接）
+
+**发送带 ntfy 快捷操作按钮的示例**：
+```json
+POST /api/v1/messages
+{
+  "title": "生产服务异常报警",
+  "body": "检测到 CPU 持续 100%，请选择处理动作：",
+  "channel": "alerts",
+  "priority": "critical",
+  "payload": {
+    "ntfy": {
+      "tags": ["skull", "warning"],
+      "actions": [
+        {
+          "action": "http",
+          "label": "一键重启 Pod",
+          "url": "https://api.fly97.fun/restart-pod",
+          "method": "POST"
+        },
+        {
+          "action": "view",
+          "label": "查看 Grafana 监控",
+          "url": "https://grafana.fly97.fun"
+        }
+      ],
+      "attach": "https://pulse.fly97.fun:8443/icons/icon-192.png"
+    }
+  }
+}
+```
+
 ---
 
 ### 2.2 消息列表查询 (GET /messages)
