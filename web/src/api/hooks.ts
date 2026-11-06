@@ -29,6 +29,7 @@ import {
   updateDevice,
   getDeviceSubscriptions,
   updateDeviceSubscriptions,
+  testDevice,
 } from "@/api/devices";
 import {
   deletePushSubscription,
@@ -281,6 +282,12 @@ export function useUpdateDevice() {
     },
   });
 }
+export function useTestDevice() {
+  return useMutation({
+    mutationFn: (id: string) => testDevice(id),
+  });
+}
+
 
 export function useDeviceSubscriptions(deviceId: string) {
   return useQuery({

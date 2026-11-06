@@ -21,7 +21,7 @@ export const en = {
   "nav.archived": "Archived",
   "nav.overview": "Overview",
   "nav.sources": "Sources",
-  "nav.devices": "Devices",
+  "nav.devices": "Targets",
   "nav.settings": "Settings",
 
   "conn.live": "Live",
@@ -216,8 +216,8 @@ export const en = {
   "toast.srcEnabled": "{n} enabled",
   "toast.srcDisabled": "{n} disabled",
 
-  "dev.title": "Devices",
-  "dev.desc": "Browsers and apps where you receive Pulse — and their push status.",
+  "dev.title": "Targets",
+  "dev.desc": "Receiving devices and notification channels (Web Push, Bark, ntfy, Webhook).",
   "dev.thisDevice": "This device",
   "dev.you": "You",
   "dev.pushOnThisBrowser": "Web Push on this browser",
@@ -242,6 +242,8 @@ export const en = {
   "dev.removeDesc":
     "The device will disappear from this list. It can re-register next time it opens Pulse.",
   "dev.removeConfirm": "Remove",
+  "dev.addTarget": "Add target",
+  "dev.createTitle": "Add receiving target",
   "dev.editTitle": "Device Configuration",
   "dev.identifier": "Target Identifier",
   "dev.identifierHint": "Lowercase alphanumeric with dash/underscore. Used by API: { \"devices\": [\"...\"] }",

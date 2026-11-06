@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Laptop, MonitorSmartphone, Pencil, Sliders, Smartphone, Trash2, type LucideIcon } from "lucide-react";
+import { Laptop, MonitorSmartphone, Pencil, Plus, Send, Sliders, Smartphone, Trash2, type LucideIcon } from "lucide-react";
 import { PageHeader, PageBody } from "@/components/layout/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -12,9 +12,12 @@ import {
   usePushSubscriptions,
   useRegisterDevice,
   useRevokeDevice,
+  useTestDevice,
   useUpdateDevice,
   useUpdateDeviceSubscriptions,
 } from "@/api/hooks";
+import { registerDevice } from "@/api/devices";
+import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/stores/toasts";
 import { useT } from "@/i18n";
 import { timeAgo } from "@/utils";
@@ -31,14 +34,18 @@ const PLATFORM_ICON: Record<Device["platform"], LucideIcon> = {
 
 export function DevicesPage() {
   const t = useT();
+  const qc = useQueryClient();
   const devices = useDevices();
   const subscriptions = usePushSubscriptions().data ?? [];
   const revokeDevice = useRevokeDevice();
+  const testDevice = useTestDevice();
   const register = useRegisterDevice();
 
   const [revoking, setRevoking] = useState<Device | null>(null);
   const [editingDevice, setEditingDevice] = useState<Device | null>(null);
+  const [creatingTarget, setCreatingTarget] = useState(false);
   const [subscribingDevice, setSubscribingDevice] = useState<Device | null>(null);
+  const [testingId, setTestingId] = useState<string | null>(null);
 
   // Register this browser once on entry (idempotent by installation_id).
   useEffect(() => {
@@ -55,15 +62,34 @@ export function DevicesPage() {
   const others = (devices.data ?? []).filter((d) => d.installation_id !== installationId);
   const subsFor = (deviceId: string) => subscriptions.filter((s) => s.device_id === deviceId);
 
+  const handleTest = (dev: Device) => {
+    setTestingId(dev.id);
+    testDevice.mutate(dev.id, {
+      onSuccess: (res) => toast(res.message || "测试通知已成功送达"),
+      onError: (err) => toast(`测试失败: ${err.message}`, { tone: "error" }),
+      onSettled: () => setTestingId(null),
+    });
+  };
+
   return (
     <PageBody>
-      <PageHeader title={t("dev.title")} description={t("dev.desc")} />
+      <PageHeader
+        title={t("dev.title")}
+        description={t("dev.desc")}
+        action={
+          <Button variant="primary" size="sm" onClick={() => setCreatingTarget(true)}>
+            <Plus className="size-3.5" /> {t("dev.addTarget")}
+          </Button>
+        }
+      />
 
       {current && (
         <SectionCard title={t("dev.thisDevice")} className="mt-4" action={<Badge variant="brand">{t("dev.you")}</Badge>}>
           <DeviceRow
             device={current}
             subscriptionCount={subsFor(current.id).length}
+            isTesting={testingId === current.id}
+            onTest={() => handleTest(current)}
             onEdit={() => setEditingDevice(current)}
             onSubscriptions={() => setSubscribingDevice(current)}
             onRevoke={() => setRevoking(current)}
@@ -85,6 +111,8 @@ export function DevicesPage() {
                 <DeviceRow
                   device={d}
                   subscriptionCount={subsFor(d.id).length}
+                  isTesting={testingId === d.id}
+                  onTest={() => handleTest(d)}
                   onEdit={() => setEditingDevice(d)}
                   onSubscriptions={() => setSubscribingDevice(d)}
                   onRevoke={() => setRevoking(d)}
@@ -94,6 +122,17 @@ export function DevicesPage() {
           </ul>
         )}
       </SectionCard>
+
+      {creatingTarget && (
+        <DeviceCreateModal
+          open={creatingTarget}
+          onOpenChange={setCreatingTarget}
+          onCreated={(created) => {
+            void qc.invalidateQueries({ queryKey: ["devices"] });
+            setSubscribingDevice(created);
+          }}
+        />
+      )}
 
       {editingDevice && (
         <DeviceEditModal
@@ -133,19 +172,22 @@ export function DevicesPage() {
 function DeviceRow({
   device,
   subscriptionCount,
+  isTesting,
+  onTest,
   onEdit,
   onSubscriptions,
   onRevoke,
 }: {
   device: Device;
   subscriptionCount: number;
+  isTesting: boolean;
+  onTest: () => void;
   onEdit: () => void;
   onSubscriptions: () => void;
   onRevoke: () => void;
 }) {
   const t = useT();
   const Icon = PLATFORM_ICON[device.platform] ?? MonitorSmartphone;
-
 
   return (
     <div className="flex flex-wrap items-center gap-3 py-3">
@@ -179,6 +221,10 @@ function DeviceRow({
         </div>
       </div>
       <div className="flex items-center gap-1">
+        <Button variant="ghost" size="sm" onClick={onTest} disabled={isTesting} title="测试连通性">
+          <Send className="size-3.5" />
+          <span className="hidden sm:inline">测试</span>
+        </Button>
         <Button variant="ghost" size="sm" onClick={onSubscriptions} title={t("dev.subscriptions")}>
           <Sliders className="size-3.5" />
           <span className="hidden sm:inline">{t("dev.subscriptions")}</span>
@@ -192,6 +238,153 @@ function DeviceRow({
         </Button>
       </div>
     </div>
+  );
+}
+
+function DeviceCreateModal({
+  open,
+  onOpenChange,
+  onCreated,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onCreated: (device: Device) => void;
+}) {
+  const t = useT();
+  const [submitting, setSubmitting] = useState(false);
+  const [name, setName] = useState("");
+  const [identifier, setIdentifier] = useState("");
+  const [deliveryType, setDeliveryType] = useState<"bark" | "webhook" | "all" | "webpush">("bark");
+
+  const [barkKey, setBarkKey] = useState("");
+  const [barkServer, setBarkServer] = useState("");
+  const [webhookUrl, setWebhookUrl] = useState("");
+  const [webhookHeaders, setWebhookHeaders] = useState("");
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name.trim()) return;
+
+    let delivery_config: Record<string, unknown> = {};
+    if (deliveryType === "bark" || deliveryType === "all") {
+      if (!barkKey.trim()) {
+        toast("Bark Device Key 不能为空", { tone: "error" });
+        return;
+      }
+      delivery_config.bark_key = barkKey.trim();
+      if (barkServer.trim()) delivery_config.bark_server = barkServer.trim();
+    }
+    if (deliveryType === "webhook" || deliveryType === "all") {
+      if (!webhookUrl.trim()) {
+        toast("Webhook URL 不能为空", { tone: "error" });
+        return;
+      }
+      delivery_config.webhook_url = webhookUrl.trim();
+      if (webhookHeaders.trim()) {
+        try {
+          delivery_config.headers = JSON.parse(webhookHeaders.trim());
+        } catch {
+          toast("Webhook Headers 必须为合法 JSON", { tone: "error" });
+          return;
+        }
+      }
+    }
+
+    setSubmitting(true);
+    try {
+      const created = await registerDevice({
+        installation_id: crypto.randomUUID().replace(/-/g, ""),
+        name: name.trim(),
+        identifier: identifier.trim() ? identifier.trim().toLowerCase() : undefined,
+        platform: deliveryType === "bark" ? "ios_pwa" : "unknown",
+        delivery_type: deliveryType,
+        delivery_config,
+      } as any);
+      toast("接收端添加成功");
+      onOpenChange(false);
+      onCreated(created);
+    } catch (err: any) {
+      toast(err.message || "创建接收端失败", { tone: "error" });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <Modal open={open} onOpenChange={onOpenChange} title={t("dev.createTitle")}>
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <Field label={t("dev.deviceName")}>
+          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="例如: 我的 iPhone / 飞书报警群" required />
+        </Field>
+
+        <Field label={t("dev.identifier")} hint={t("dev.identifierHint")}>
+          <Input
+            value={identifier}
+            onChange={(e) => setIdentifier(e.target.value.toLowerCase())}
+            placeholder="留空自动分配，如 iphone-main"
+            pattern="^[a-z0-9][a-z0-9_-]{0,63}$"
+          />
+        </Field>
+
+        <Field label={t("dev.deliveryType")}>
+          <Select value={deliveryType} onChange={(e) => setDeliveryType(e.target.value as any)}>
+            <option value="bark">{t("dev.deliveryBark")}</option>
+            <option value="webhook">{t("dev.deliveryWebhook")}</option>
+            <option value="all">{t("dev.deliveryAll")}</option>
+          </Select>
+        </Field>
+
+        {(deliveryType === "bark" || deliveryType === "all") && (
+          <div className="space-y-3 rounded-lg border border-line bg-surface-muted/50 p-3">
+            <Field label={t("dev.barkKey")}>
+              <Input
+                value={barkKey}
+                onChange={(e) => setBarkKey(e.target.value)}
+                placeholder="在手机 Bark App 首页复制短 Key，如 bX83kdf9..."
+                required={deliveryType === "bark"}
+              />
+            </Field>
+            <Field label={t("dev.barkServer")}>
+              <Input
+                value={barkServer}
+                onChange={(e) => setBarkServer(e.target.value)}
+                placeholder="https://bark.fly97.fun:8443 (或留空默认官方)"
+              />
+            </Field>
+          </div>
+        )}
+
+        {(deliveryType === "webhook" || deliveryType === "all") && (
+          <div className="space-y-3 rounded-lg border border-line bg-surface-muted/50 p-3">
+            <Field label={t("dev.webhookUrl")}>
+              <Input
+                value={webhookUrl}
+                onChange={(e) => setWebhookUrl(e.target.value)}
+                placeholder="https://example.com/webhook"
+                required={deliveryType === "webhook"}
+              />
+            </Field>
+            <Field label={t("dev.webhookHeaders")}>
+              <Textarea
+                rows={2}
+                value={webhookHeaders}
+                onChange={(e) => setWebhookHeaders(e.target.value)}
+                placeholder='{"Authorization": "Bearer token"}'
+              />
+            </Field>
+          </div>
+        )}
+
+        <div className="flex justify-end gap-2 pt-2">
+          <Button type="button" variant="subtle" onClick={() => onOpenChange(false)}>
+            {t("common.cancel")}
+          </Button>
+          <Button type="submit" variant="primary" disabled={submitting}>
+            {t("common.save")}
+          </Button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 

@@ -19,7 +19,7 @@ export const zh: Record<TKey, string> = {
   "nav.archived": "已归档",
   "nav.overview": "总览",
   "nav.sources": "来源",
-  "nav.devices": "设备",
+  "nav.devices": "接收端",
   "nav.settings": "设置",
 
   "conn.live": "已连接",
@@ -213,8 +213,8 @@ export const zh: Record<TKey, string> = {
   "toast.srcEnabled": "{n} 已启用",
   "toast.srcDisabled": "{n} 已停用",
 
-  "dev.title": "设备",
-  "dev.desc": "接收 Pulse 的浏览器与应用，以及它们的推送状态。",
+  "dev.title": "接收端 (Targets)",
+  "dev.desc": "所有接收消息的终端设备与外部推送通道（Web Push、Bark、ntfy、Webhook）。",
   "dev.thisDevice": "本机",
   "dev.you": "本机",
   "dev.pushOnThisBrowser": "此浏览器的 Web Push",
@@ -409,6 +409,8 @@ export const zh: Record<TKey, string> = {
   "dev.pushCount": "{n} 个订阅",
   "dev.lastSeen": "最近活跃 {s}",
   "toast.revoked": "{n} 已撤销",
+  "dev.addTarget": "添加接收端",
+  "dev.createTitle": "新增接收端 (Bark / Webhook)",
   "dev.editTitle": "设备配置与通知渠道",
   "dev.identifier": "目标标识 (Identifier)",
   "dev.identifierHint": "小写字母、数字及横杠/下划线。用于 API 精准定向发消息: { \"devices\": [\"...\"] }",

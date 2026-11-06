@@ -20,6 +20,11 @@ export function revokeDevice(id: string): Promise<void> {
 export function updateDevice(id: string, input: UpdateDeviceRequest): Promise<Device> {
   return requestData<Device>(`/api/v1/devices/${id}`, { method: "PATCH", body: input });
 }
+export function testDevice(id: string): Promise<{ success: boolean; message: string }> {
+  return requestData<{ success: boolean; message: string }>(`/api/v1/devices/${id}/test`, {
+    method: "POST",
+  });
+}
 
 export function getDeviceSubscriptions(deviceId: string): Promise<DeviceChannelSubscription[]> {
   return requestData<DeviceChannelSubscription[]>(`/api/v1/devices/${deviceId}/subscriptions`);
