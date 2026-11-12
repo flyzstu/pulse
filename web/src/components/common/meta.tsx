@@ -1,14 +1,5 @@
-import { Bot, Cpu, GitBranch, Globe, Radio, Webhook, Container, Database, Server, Package, BadgeCheck, type LucideIcon } from "lucide-react";
+import { Bot, GitBranch, Globe, Container, Database, Server, Package, BadgeCheck, type LucideIcon } from "lucide-react";
 import { cn } from "@/utils";
-import type { SourceType } from "@/api/types";
-import type { TKey } from "@/i18n";
-
-export const SOURCE_TYPE_META: Record<SourceType, { key: TKey; icon: LucideIcon }> = {
-  http: { key: "sourceType.http", icon: Webhook },
-  websocket: { key: "sourceType.websocket", icon: Radio },
-  agent: { key: "sourceType.agent", icon: Bot },
-  system: { key: "sourceType.system", icon: Cpu },
-};
 
 /** Best-effort icon for a named source (list + detail views). */
 export function sourceIcon(source: string): LucideIcon {

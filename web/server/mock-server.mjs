@@ -27,34 +27,56 @@ const now = () => new Date().toISOString();
 /* ------------------------------ in-memory state ----------------------------- */
 
 const channels = [
-  { id: uuid(), slug: "alerts", name: "Alerts", description: "Urgent operational alerts", created_at: now() },
-  { id: uuid(), slug: "builds", name: "Builds", description: "CI/CD pipeline results", created_at: now() },
-  { id: uuid(), slug: "agents", name: "Agents", description: "Autonomous agent reports", created_at: now() },
-  { id: uuid(), slug: "general", name: "General", description: "Everything else", created_at: now() },
+  { id: uuid(), slug: "alerts", name: "Alerts", description: "Urgent operational alerts", push_enabled: true, push_scope: "all", push_device_ids: [], created_at: now() },
+  { id: uuid(), slug: "builds", name: "Builds", description: "CI/CD pipeline results", push_enabled: true, push_scope: "all", push_device_ids: [], created_at: now() },
+  { id: uuid(), slug: "agents", name: "Agents", description: "Autonomous agent reports", push_enabled: true, push_scope: "selected", push_device_ids: [], created_at: now() },
+  { id: uuid(), slug: "general", name: "General", description: "Everything else", push_enabled: false, push_scope: "all", push_device_ids: [], created_at: now() },
 ];
 
-let sourceCounter = 0;
-const sources = [
-  makeSource("Kubernetes Prod", "system", "in-cluster watcher"),
-  makeSource("GitHub Actions", "http", "workflow webhooks"),
-  makeSource("Ops Agent", "agent", "autonomous ops agent"),
-  makeSource("HTTP Ingest", "http", "curl / scripts"),
-];
-function makeSource(name, type, description) {
-  sourceCounter += 1;
-  return {
-    id: uuid(),
-    name,
-    type,
-    description,
-    enabled: true,
-    key_prefix: `pk_mock${sourceCounter}`,
-    last_seen_at: new Date(Date.now() - Math.random() * 3_600_000).toISOString(),
-    created_at: new Date(Date.now() - 86_400_000 * (sourceCounter + 2)).toISOString(),
-  };
+const channelTokens = new Map();
+const channelDestinations = new Map();
+for (const channel of channels) {
+  channelTokens.set(channel.id, [
+    {
+      id: uuid(),
+      channel_id: channel.id,
+      label: `${channel.slug} sender`,
+      key: `pch_mock_${channel.slug}`,
+      key_prefix: "pch_mock",
+      created_at: now(),
+      last_used_at: null,
+      revoked_at: null,
+    },
+  ]);
+  channelDestinations.set(channel.id, []);
 }
 
 const devices = [];
+
+function channelView(channel) {
+  return {
+    ...channel,
+    token_count: (channelTokens.get(channel.id) ?? []).filter((t) => !t.revoked_at).length,
+    destination_count: (channelDestinations.get(channel.id) ?? []).length,
+    push_device_ids: channel.push_device_ids ?? [],
+  };
+}
+
+function tokenView(token) {
+  const { key, ...rest } = token;
+  return rest;
+}
+
+function redactDestination(destination) {
+  const config = { ...(destination.config ?? {}) };
+  if (destination.type === "bark" && config.device_key) config.device_key = "***";
+  if (destination.type === "ntfy" && config.token) config.token = "***";
+  if (destination.type === "webhook") {
+    if (config.url) config.url = "***";
+    if (config.headers) config.headers = Object.fromEntries(Object.keys(config.headers).map((key) => [key, "***"]));
+  }
+  return { ...destination, config };
+}
 
 let sequence = 0;
 /** @type {Array<import('./types').EventEnvelope & {data: any}>} */
@@ -62,12 +84,13 @@ const events = [];
 
 const messages = [];
 function seedMessage(partial) {
-  const source = sources.find((s) => s.name === partial.sourceName) ?? sources[3];
+  const channel = channels.find((c) => c.slug === partial.channel) ?? channels[0];
+  const token = (channelTokens.get(channel.id) ?? [])[0];
   const msg = {
     id: uuid(),
     title: partial.title,
     body: partial.body ?? null,
-    source: { id: source.id, name: source.name, type: source.type },
+    source: { id: token?.id ?? channel.id, name: partial.sourceName ?? token?.label ?? "Mock sender" },
     channel: partial.channel,
     priority: partial.priority ?? "normal",
     status: partial.status ?? "unread",
@@ -122,7 +145,6 @@ for (let i = 0; i < 26; i++) {
 const settings = {
   theme: "system",
   default_channel: "alerts",
-  push_enabled: true,
   quiet_hours: null,
 };
 
@@ -181,7 +203,6 @@ function filterMessages(query) {
   if (query.status) list = list.filter((m) => m.status === query.status);
   if (query.priority) list = list.filter((m) => m.priority === query.priority);
   if (query.channel) list = list.filter((m) => m.channel === query.channel);
-  if (query.source_id) list = list.filter((m) => m.source.id === query.source_id);
   if (query.starred === "true") list = list.filter((m) => m.starred);
   if (query.starred === "false") list = list.filter((m) => !m.starred);
   if (query.q) {
@@ -197,7 +218,7 @@ function makeCursor(msg, fingerprint) {
 }
 
 function fingerprintOf(query) {
-  return JSON.stringify([query.status, query.priority, query.channel, query.source_id, query.starred, query.q]);
+  return JSON.stringify([query.status, query.priority, query.channel, query.starred, query.q]);
 }
 
 const server = http.createServer((req, res) => {
@@ -349,62 +370,8 @@ const server = http.createServer((req, res) => {
       }
     }
 
-    if (path === "/api/v1/sources" && req.method === "GET") return json(res, 200, { data: sources });
-    if (path === "/api/v1/sources" && req.method === "POST") {
-      let body = "";
-      req.on("data", (c) => (body += c));
-      req.on("end", () => {
-        const input = JSON.parse(body || "{}");
-        if (!input.name || !input.type) return errorEnvelope(res, 422, "validation_failed", "name and type are required");
-        if (sources.some((s) => s.name === input.name)) {
-          return errorEnvelope(res, 409, "name_conflict", "A source with this name already exists");
-        }
-        const api_key = `pk_live_${crypto.randomBytes(24).toString("base64url")}`;
-        const created = { ...makeSource(input.name, input.type, input.description ?? null), enabled: true };
-        created.key_prefix = api_key.slice(0, 12);
-        sources.unshift(created);
-        recordEvent("source.created", "source", created.id, { name: created.name });
-        json(res, 201, { data: { ...created, api_key } });
-      });
-      return;
-    }
-
-    match = path.match(/^\/api\/v1\/sources\/([^/]+)$/);
-    if (match) {
-      const source = sources.find((s) => s.id === match[1]);
-      if (!source) return errorEnvelope(res, 404, "not_found", "Source not found");
-      if (req.method === "GET") return json(res, 200, { data: source });
-      if (req.method === "PATCH") {
-        let body = "";
-        req.on("data", (c) => (body += c));
-        req.on("end", () => {
-          const input = JSON.parse(body || "{}");
-          if (typeof input.enabled === "boolean") source.enabled = input.enabled;
-          if (typeof input.name === "string") source.name = input.name;
-          if (typeof input.description === "string") source.description = input.description;
-          recordEvent("source.updated", "source", source.id, { name: source.name, enabled: source.enabled });
-          json(res, 200, { data: source });
-        });
-        return;
-      }
-      if (req.method === "DELETE") {
-        source.enabled = false;
-        recordEvent("source.deleted", "source", source.id, { name: source.name });
-        return json(res, 204, undefined);
-      }
-    }
-
-    match = path.match(/^\/api\/v1\/sources\/([^/]+)\/rotate-key$/);
-    if (match && req.method === "POST") {
-      const source = sources.find((s) => s.id === match[1]);
-      if (!source) return errorEnvelope(res, 404, "not_found", "Source not found");
-      const api_key = `pk_live_${crypto.randomBytes(24).toString("base64url")}`;
-      source.key_prefix = api_key.slice(0, 12);
-      return json(res, 200, { data: { api_key, key_prefix: source.key_prefix } });
-    }
-
     if (path === "/api/v1/channels") {
-      if (req.method === "GET") return json(res, 200, { data: channels });
+      if (req.method === "GET") return json(res, 200, { data: channels.map(channelView) });
       if (req.method === "POST") {
         let body = "";
         req.on("data", (c) => (body += c));
@@ -413,13 +380,51 @@ const server = http.createServer((req, res) => {
           const slugOk = /^[a-z0-9][a-z0-9_-]{0,63}$/.test(input.slug ?? "");
           if (!input.name || !slugOk) return errorEnvelope(res, 422, "validation_failed", "Valid slug and name required");
           if (channels.some((c) => c.slug === input.slug)) {
-            return errorEnvelope(res, 409, "slug_conflict", "A channel with this slug already exists");
+            return errorEnvelope(res, 409, "conflict", "A channel with this slug already exists");
           }
-          const created = {
-            id: uuid(), slug: input.slug, name: input.name, description: input.description ?? null, created_at: now(),
+          const channel = {
+            id: uuid(),
+            slug: input.slug,
+            name: input.name,
+            description: input.description ?? null,
+            push_enabled: input.push_enabled ?? true,
+            push_scope: input.push_scope ?? "all",
+            push_device_ids: Array.isArray(input.push_device_ids) ? input.push_device_ids : [],
+            created_at: now(),
           };
-          channels.push(created);
-          json(res, 201, { data: created });
+          channels.push(channel);
+          channelTokens.set(channel.id, []);
+          channelDestinations.set(channel.id, []);
+          let token;
+          if (input.issue_token) {
+            token = {
+              id: uuid(),
+              channel_id: channel.id,
+              label: input.issue_token.label || `${channel.name} sender`,
+              key: `pch_mock_${crypto.randomBytes(12).toString("hex")}`,
+              key_prefix: "pch_mock",
+              created_at: now(),
+              last_used_at: null,
+              revoked_at: null,
+            };
+            channelTokens.get(channel.id).push(token);
+          }
+          for (const destination of Array.isArray(input.destinations) ? input.destinations : []) {
+            channelDestinations.get(channel.id).push({
+              id: uuid(),
+              channel_id: channel.id,
+              name: destination.name || destination.type,
+              type: destination.type,
+              enabled: destination.enabled ?? true,
+              config: destination.config ?? {},
+              min_priority: destination.min_priority ?? "low",
+              created_at: now(),
+              updated_at: now(),
+            });
+          }
+          const data = { channel: channelView(channel), destinations: channelDestinations.get(channel.id).map(redactDestination) };
+          if (token) data.token = token;
+          json(res, 201, { data });
         });
         return;
       }
@@ -429,6 +434,9 @@ const server = http.createServer((req, res) => {
     if (match) {
       const channel = channels.find((c) => c.id === match[1]);
       if (!channel) return errorEnvelope(res, 404, "not_found", "Channel not found");
+      if (req.method === "GET") {
+        return json(res, 200, { data: { channel: channelView(channel), destinations: (channelDestinations.get(channel.id) ?? []).map(redactDestination) } });
+      }
       if (req.method === "PATCH") {
         let body = "";
         req.on("data", (c) => (body += c));
@@ -436,7 +444,11 @@ const server = http.createServer((req, res) => {
           const input = JSON.parse(body || "{}");
           if (typeof input.name === "string") channel.name = input.name;
           if (typeof input.description === "string") channel.description = input.description;
-          json(res, 200, { data: channel });
+          if (typeof input.push_enabled === "boolean") channel.push_enabled = input.push_enabled;
+          if (input.push_scope === "all" || input.push_scope === "selected") channel.push_scope = input.push_scope;
+          if (channel.push_scope === "all") channel.push_device_ids = [];
+          else if (Array.isArray(input.push_device_ids)) channel.push_device_ids = input.push_device_ids;
+          json(res, 200, { data: { channel: channelView(channel), destinations: (channelDestinations.get(channel.id) ?? []).map(redactDestination) } });
         });
         return;
       }
@@ -444,8 +456,142 @@ const server = http.createServer((req, res) => {
         const inUse = messages.some((m) => m.channel === channel.slug && m.status !== "deleted");
         if (inUse) return errorEnvelope(res, 409, "channel_in_use", "Channel is referenced by messages");
         channels.splice(channels.indexOf(channel), 1);
+        channelTokens.delete(channel.id);
+        channelDestinations.delete(channel.id);
         return json(res, 204, undefined);
       }
+    }
+
+    match = path.match(/^\/api\/v1\/channels\/([^/]+)\/tokens$/);
+    if (match) {
+      const channel = channels.find((c) => c.id === match[1]);
+      if (!channel) return errorEnvelope(res, 404, "not_found", "Channel not found");
+      const tokens = channelTokens.get(channel.id) ?? [];
+      if (req.method === "GET") return json(res, 200, { data: tokens.map(tokenView) });
+      if (req.method === "POST") {
+        let body = "";
+        req.on("data", (c) => (body += c));
+        req.on("end", () => {
+          const input = JSON.parse(body || "{}");
+          const token = {
+            id: uuid(),
+            channel_id: channel.id,
+            label: input.label || `${channel.name} sender`,
+            key: `pch_mock_${crypto.randomBytes(12).toString("hex")}`,
+            key_prefix: "pch_mock",
+            created_at: now(),
+            last_used_at: null,
+            revoked_at: null,
+          };
+          tokens.push(token);
+          json(res, 201, { data: token });
+        });
+        return;
+      }
+    }
+
+    match = path.match(/^\/api\/v1\/channels\/([^/]+)\/tokens\/([^/]+)$/);
+    if (match && req.method === "DELETE") {
+      const tokens = channelTokens.get(match[1]) ?? [];
+      const token = tokens.find((t) => t.id === match[2]);
+      if (!token) return errorEnvelope(res, 404, "not_found", "Channel token not found");
+      token.revoked_at = now();
+      return json(res, 204, undefined);
+    }
+
+    match = path.match(/^\/api\/v1\/channels\/([^/]+)\/tokens\/([^/]+)\/rotate$/);
+    if (match && req.method === "POST") {
+      const channel = channels.find((c) => c.id === match[1]);
+      const tokens = channelTokens.get(match[1]) ?? [];
+      const token = tokens.find((t) => t.id === match[2] && !t.revoked_at);
+      if (!channel || !token) return errorEnvelope(res, 404, "not_found", "Channel token not found");
+      token.revoked_at = now();
+      const created = {
+        id: uuid(),
+        channel_id: channel.id,
+        label: token.label,
+        key: `pch_mock_${crypto.randomBytes(12).toString("hex")}`,
+        key_prefix: "pch_mock",
+        created_at: now(),
+        last_used_at: null,
+        revoked_at: null,
+      };
+      tokens.push(created);
+      return json(res, 200, { data: created });
+    }
+
+    match = path.match(/^\/api\/v1\/channels\/([^/]+)\/destinations$/);
+    if (match) {
+      const channel = channels.find((c) => c.id === match[1]);
+      if (!channel) return errorEnvelope(res, 404, "not_found", "Channel not found");
+      const destinations = channelDestinations.get(channel.id) ?? [];
+      if (req.method === "GET") return json(res, 200, { data: destinations.map(redactDestination) });
+      if (req.method === "POST") {
+        let body = "";
+        req.on("data", (c) => (body += c));
+        req.on("end", () => {
+          const input = JSON.parse(body || "{}");
+          if (!["bark", "ntfy", "webhook"].includes(input.type)) {
+            return errorEnvelope(res, 422, "validation_failed", "Invalid destination type");
+          }
+          const destination = {
+            id: uuid(),
+            channel_id: channel.id,
+            name: input.name || input.type,
+            type: input.type,
+            enabled: input.enabled ?? true,
+            config: input.config ?? {},
+            min_priority: input.min_priority ?? "low",
+            created_at: now(),
+            updated_at: now(),
+          };
+          destinations.push(destination);
+          json(res, 201, { data: redactDestination(destination) });
+        });
+        return;
+      }
+    }
+
+    match = path.match(/^\/api\/v1\/channels\/([^/]+)\/destinations\/([^/]+)$/);
+    if (match) {
+      const destinations = channelDestinations.get(match[1]) ?? [];
+      const destination = destinations.find((d) => d.id === match[2]);
+      if (!destination) return errorEnvelope(res, 404, "not_found", "Destination not found");
+      if (req.method === "PATCH") {
+        let body = "";
+        req.on("data", (c) => (body += c));
+        req.on("end", () => {
+          const input = JSON.parse(body || "{}");
+          if (typeof input.name === "string") destination.name = input.name;
+          if (["bark", "ntfy", "webhook"].includes(input.type)) destination.type = input.type;
+          if (typeof input.enabled === "boolean") destination.enabled = input.enabled;
+          if (input.min_priority) destination.min_priority = input.min_priority;
+          if (input.config && typeof input.config === "object") {
+            const config = { ...destination.config };
+            for (const [key, value] of Object.entries(input.config)) {
+              if (value === "***") continue;
+              if (value === null) delete config[key];
+              else config[key] = value;
+            }
+            destination.config = config;
+          }
+          destination.updated_at = now();
+          json(res, 200, { data: redactDestination(destination) });
+        });
+        return;
+      }
+      if (req.method === "DELETE") {
+        destinations.splice(destinations.indexOf(destination), 1);
+        return json(res, 204, undefined);
+      }
+    }
+
+    match = path.match(/^\/api\/v1\/channels\/([^/]+)\/destinations\/([^/]+)\/test$/);
+    if (match && req.method === "POST") {
+      const destinations = channelDestinations.get(match[1]) ?? [];
+      const destination = destinations.find((d) => d.id === match[2]);
+      if (!destination) return errorEnvelope(res, 404, "not_found", "Destination not found");
+      return json(res, 200, { data: { success: true, message: "Test notification delivered successfully" } });
     }
 
     if (path === "/api/v1/devices") return json(res, 200, { data: devices });
@@ -459,8 +605,8 @@ const server = http.createServer((req, res) => {
         }
         let device = devices.find((d) => d.installation_id === input.installation_id);
         if (device) {
-          device.name = input.name;
           device.platform = input.platform;
+          device.user_agent = input.user_agent ?? device.user_agent;
           device.last_seen_at = now();
           recordEvent("device.updated", "device", device.id, { name: device.name });
           return json(res, 200, { data: device });
@@ -469,9 +615,11 @@ const server = http.createServer((req, res) => {
           id: uuid(),
           installation_id: input.installation_id,
           name: input.name,
+          identifier: input.identifier ?? `mock-${crypto.randomBytes(4).toString("hex")}`,
           platform: input.platform,
           user_agent: input.user_agent ?? null,
           enabled: true,
+          min_priority: "low",
           last_seen_at: now(),
           created_at: now(),
         };
@@ -482,11 +630,26 @@ const server = http.createServer((req, res) => {
     }
 
     match = path.match(/^\/api\/v1\/devices\/([^/]+)$/);
-    if (match && req.method === "DELETE") {
-      const idx = devices.findIndex((d) => d.id === match[1]);
-      if (idx === -1) return errorEnvelope(res, 404, "not_found", "Device not found");
-      devices.splice(idx, 1);
-      return json(res, 204, undefined);
+    if (match) {
+      const device = devices.find((d) => d.id === match[1]);
+      if (!device) return errorEnvelope(res, 404, "not_found", "Device not found");
+      if (req.method === "PATCH") {
+        let body = "";
+        req.on("data", (c) => (body += c));
+        req.on("end", () => {
+          const input = JSON.parse(body || "{}");
+          if (typeof input.name === "string") device.name = input.name;
+          if (typeof input.identifier === "string") device.identifier = input.identifier;
+          if (typeof input.min_priority === "string") device.min_priority = input.min_priority;
+          recordEvent("device.updated", "device", device.id, { name: device.name });
+          json(res, 200, { data: device });
+        });
+        return;
+      }
+      if (req.method === "DELETE") {
+        devices.splice(devices.indexOf(device), 1);
+        return json(res, 204, undefined);
+      }
     }
 
     if (path === "/api/v1/push/vapid-public-key") {
@@ -565,7 +728,6 @@ const server = http.createServer((req, res) => {
           const input = JSON.parse(body || "{}");
           if (input.theme) settings.theme = input.theme;
           if (typeof input.default_channel === "string") settings.default_channel = input.default_channel;
-          if (typeof input.push_enabled === "boolean") settings.push_enabled = input.push_enabled;
           if (input.quiet_hours !== undefined) settings.quiet_hours = input.quiet_hours;
           json(res, 200, { data: settings });
         });
@@ -704,5 +866,5 @@ function broadcast(envelope) {
 server.listen(PORT, () => {
   console.log(`Pulse contract mock server listening on http://localhost:${PORT}`);
   console.log(`WebSocket endpoint: ws://localhost:${PORT}/api/v1/ws?ticket=...`);
-  console.log(`Seed: ${messages.length} messages, ${channels.length} channels, ${sources.length} sources`);
+  console.log(`Seed: ${messages.length} messages, ${channels.length} channels`);
 });

@@ -1,5 +1,5 @@
 import { NavLink } from "react-router";
-import { Inbox, MonitorSmartphone, Plug, Settings, Tags, type LucideIcon } from "lucide-react";
+import { Inbox, MonitorSmartphone, Settings, Tags, type LucideIcon } from "lucide-react";
 import { cn } from "@/utils";
 import { useStats } from "@/api/hooks";
 import { useT } from "@/i18n";
@@ -19,7 +19,6 @@ export function MobileTabBar() {
 
   const tabs: Tab[] = [
     { to: "/inbox", label: t("nav.inbox"), icon: Inbox, badge: unread, end: true },
-    { to: "/sources", label: t("nav.sources"), icon: Plug },
     { to: "/channels", label: t("ch.title"), icon: Tags },
     { to: "/devices", label: t("nav.devices"), icon: MonitorSmartphone },
     { to: "/settings", label: t("nav.settings"), icon: Settings },

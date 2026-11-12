@@ -2,20 +2,18 @@ import { Filter, Search, X } from "lucide-react";
 import { Select } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useInbox } from "@/stores/inbox";
-import { useChannels, useSources } from "@/api/hooks";
+import { useChannels } from "@/api/hooks";
 import { useT } from "@/i18n";
 
-/** Inline filter controls: channel / priority / source. Values are contract params. */
+/** Inline filter controls: channel / priority. Values are contract params. */
 export function FilterBar({ onClear }: { onClear?: () => void }) {
   const t = useT();
   const channel = useInbox((s) => s.channel);
   const priority = useInbox((s) => s.priority);
-  const sourceId = useInbox((s) => s.sourceId);
   const setFilters = useInbox((s) => s.setFilters);
   const channels = useChannels().data ?? [];
-  const sources = useSources().data ?? [];
 
-  const active = channel !== "all" || priority !== "all" || sourceId !== "all";
+  const active = channel !== "all" || priority !== "all";
 
   return (
     <div className="flex items-center gap-1.5 border-t border-line px-4 py-2">
@@ -43,19 +41,6 @@ export function FilterBar({ onClear }: { onClear?: () => void }) {
         <option value="high">{t("priority.high")}</option>
         <option value="normal">{t("priority.normal")}</option>
         <option value="low">{t("priority.low")}</option>
-      </Select>
-      <Select
-        aria-label={t("filter.bySource")}
-        value={sourceId}
-        onChange={(e) => setFilters({ sourceId: e.target.value })}
-        className="h-7 hidden w-auto min-w-0 flex-1 rounded-md border-line bg-surface-muted px-2 text-[12px] sm:block"
-      >
-        <option value="all">{t("filter.allSources")}</option>
-        {sources.map((s) => (
-          <option key={s.id} value={s.id}>
-            {s.name}
-          </option>
-        ))}
       </Select>
       {active && onClear ? (
         <Button variant="ghost" size="iconSm" onClick={onClear} aria-label={t("filter.clear")} title={t("filter.clear")}>

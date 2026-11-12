@@ -24,10 +24,8 @@ export function MobileInboxToolbar({
   const search = useInbox((s) => s.search);
   const channelFilter = useInbox((s) => s.channel);
   const priorityFilter = useInbox((s) => s.priority);
-  const sourceFilter = useInbox((s) => s.sourceId);
 
-  const filtersActive =
-    channelFilter !== "all" || priorityFilter !== "all" || sourceFilter !== "all" || search !== "";
+  const filtersActive = channelFilter !== "all" || priorityFilter !== "all" || search !== "";
 
   return (
     <div className="flex items-center gap-1 border-b border-line bg-surface px-2 py-1.5">
@@ -66,7 +64,7 @@ export function MobileInboxToolbar({
         onClick={onFilterOpen}
         className={cn(
           "relative flex size-8 shrink-0 items-center justify-center rounded-full hover:bg-hover active:bg-active",
-          filterOpen || channelFilter !== "all" || priorityFilter !== "all" || sourceFilter !== "all"
+          filterOpen || channelFilter !== "all" || priorityFilter !== "all"
             ? "text-brand"
             : "text-ink-secondary",
         )}
@@ -74,7 +72,7 @@ export function MobileInboxToolbar({
         aria-expanded={filterOpen}
       >
         <SlidersHorizontal className="size-4" />
-        {channelFilter !== "all" || priorityFilter !== "all" || sourceFilter !== "all" ? (
+        {channelFilter !== "all" || priorityFilter !== "all" ? (
           <span className="absolute right-1 top-1 size-1.5 rounded-full bg-brand" />
         ) : null}
       </button>

@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useInfiniteQuery, useQueryClient, type UseMutationResult } from "@tanstack/react-query";
+import { useMutation, useQuery, useInfiniteQuery, useQueryClient, type UseMutationResult, type QueryClient } from "@tanstack/react-query";
 import { getStats } from "@/api/stats";
 import {
   deleteMessage,
@@ -7,29 +7,28 @@ import {
   updateMessage,
   type UpdateMessageInput,
 } from "@/api/messages";
+import { createChannel, deleteChannel, getChannel, listChannels, updateChannel } from "@/api/channels";
 import {
-  createChannel,
-  deleteChannel,
-  listChannels,
-  updateChannel,
-} from "@/api/channels";
+  createChannelToken,
+  listChannelTokens,
+  revokeChannelToken,
+  rotateChannelToken,
+} from "@/api/channelTokens";
 import {
-  createSource,
-  deleteSource,
-  listSources,
-  rotateSourceKey,
-  updateSource,
-} from "@/api/sources";
+  createChannelDestination,
+  deleteChannelDestination,
+  listChannelDestinations,
+  testChannelDestination,
+  updateChannelDestination,
+} from "@/api/channelDestinations";
 import {
   detectPlatform,
   getInstallationId,
   listDevices,
   registerDevice,
   revokeDevice,
-  updateDevice,
-  getDeviceSubscriptions,
-  updateDeviceSubscriptions,
   testDevice,
+  updateDevice,
 } from "@/api/devices";
 import {
   deletePushSubscription,
@@ -38,23 +37,21 @@ import {
   upsertPushSubscription,
 } from "@/api/push";
 import { getSettings, updateSettings } from "@/api/settings";
-import {
-  listDeliveryTargets,
-  createDeliveryTarget,
-  updateDeliveryTarget,
-  deleteDeliveryTarget,
-  testDeliveryTarget,
-  type DeliveryTarget,
-  type CreateDeliveryTargetInput,
-  type UpdateDeliveryTargetInput,
-} from "@/api/targets";
 import type {
   Channel,
+  ChannelDestination,
+  ChannelToken,
+  CreateChannelDestinationRequest,
+  CreateChannelRequest,
+  CreateChannelTokenRequest,
+  Device,
   Message,
   MessageListParams,
   PushSubscriptionResource,
   SettingsResource,
-  Source,
+  UpdateChannelDestinationRequest,
+  UpdateChannelRequest,
+  UpdateDeviceRequest,
   UpdateSettingsRequest,
 } from "@/api/types";
 
@@ -67,15 +64,22 @@ export const queryKeys = {
   stats: ["stats"] as const,
   messages: (params: MessageListParams) => ["messages", params] as const,
   message: (id: string) => ["message", id] as const,
-  sources: ["sources"] as const,
   channels: ["channels"] as const,
+  channel: (id: string) => ["channel", id] as const,
+  channelTokens: (id: string) => ["channel", id, "tokens"] as const,
+  channelDestinations: (id: string) => ["channel", id, "destinations"] as const,
   devices: ["devices"] as const,
   pushSubscriptions: ["push", "subscriptions"] as const,
   vapidKey: ["push", "vapid"] as const,
   settings: ["settings"] as const,
-  deliveryTargets: ["deliveryTargets"] as const,
-  deviceSubscriptions: (id: string) => ["devices", id, "subscriptions"] as const,
 };
+
+function invalidateChannel(qc: QueryClient, channelId: string) {
+  void qc.invalidateQueries({ queryKey: queryKeys.channel(channelId) });
+  void qc.invalidateQueries({ queryKey: queryKeys.channelTokens(channelId) });
+  void qc.invalidateQueries({ queryKey: queryKeys.channelDestinations(channelId) });
+  void qc.invalidateQueries({ queryKey: queryKeys.channels });
+}
 
 /* ---------------------------------- stats --------------------------------- */
 
@@ -86,10 +90,8 @@ export function useStats() {
 /* --------------------------------- messages -------------------------------- */
 
 /**
- * Cursor-paginated message list (contract v1.2: the cursor is opaque and NOT
- * fingerprint-bound to filters; changing filters swaps the queryKey, which
- * resets pagination — never reuse a cursor across filter sets. Order is
- * created_at DESC, id DESC, enforced server-side).
+ * Cursor-paginated message list. The cursor is opaque; changing filters swaps
+ * the queryKey, which resets pagination. Order is created_at DESC, id DESC.
  */
 export function useMessagesPage(params: MessageListParams) {
   return useInfiniteQuery({
@@ -115,7 +117,6 @@ export function useUpdateMessage(): UseMutationResult<Message, Error, { id: stri
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, input }) => updateMessage(id, input),
-    // Optimistic: reflect immediately, roll back on failure.
     onMutate: async ({ id, input }) => {
       const apply = (m: Message | undefined): Message | undefined => {
         if (!m || m.id !== id) return m;
@@ -158,62 +159,29 @@ export function useDeleteMessage(): UseMutationResult<void, Error, string> {
   });
 }
 
-/* ---------------------------------- sources -------------------------------- */
-
-export function useSources() {
-  return useQuery({ queryKey: queryKeys.sources, queryFn: listSources });
-}
-
-export function useCreateSource() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: createSource,
-    onSuccess: (created) => {
-      qc.setQueryData<Source[]>(queryKeys.sources, (old) =>
-        old ? [created, ...old.filter((s) => s.id !== created.id)] : [created],
-      );
-    },
-  });
-}
-
-export function useUpdateSource() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, input }: { id: string; input: Parameters<typeof updateSource>[1] }) => updateSource(id, input),
-    onSuccess: (updated) => {
-      qc.setQueryData<Source[]>(queryKeys.sources, (old) =>
-        old?.map((s) => (s.id === updated.id ? updated : s)),
-      );
-    },
-  });
-}
-
-export function useDeleteSource() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: deleteSource,
-    onSuccess: () => void qc.invalidateQueries({ queryKey: queryKeys.sources }),
-  });
-}
-
-export function useRotateSourceKey() {
-  return useMutation({ mutationFn: rotateSourceKey });
-}
-
 /* --------------------------------- channels -------------------------------- */
 
 export function useChannels() {
   return useQuery({ queryKey: queryKeys.channels, queryFn: listChannels });
 }
 
+export function useChannel(id: string | null) {
+  return useQuery({
+    queryKey: queryKeys.channel(id ?? ""),
+    queryFn: () => getChannel(id!),
+    enabled: !!id,
+  });
+}
+
 export function useCreateChannel() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: createChannel,
-    onSuccess: (created) => {
+    mutationFn: (input: CreateChannelRequest) => createChannel(input),
+    onSuccess: (detail) => {
       qc.setQueryData<Channel[]>(queryKeys.channels, (old) =>
-        old ? [...old, created].sort((a, b) => a.slug.localeCompare(b.slug)) : [created],
+        old ? [detail.channel, ...old.filter((c) => c.id !== detail.channel.id)] : [detail.channel],
       );
+      qc.setQueryData(queryKeys.channel(detail.channel.id), detail);
     },
   });
 }
@@ -221,10 +189,12 @@ export function useCreateChannel() {
 export function useUpdateChannel() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, input }: { id: string; input: Parameters<typeof updateChannel>[1] }) => updateChannel(id, input),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: queryKeys.channels });
-      void qc.invalidateQueries({ queryKey: ["messages"] });
+    mutationFn: ({ id, input }: { id: string; input: UpdateChannelRequest }) => updateChannel(id, input),
+    onSuccess: (detail) => {
+      qc.setQueryData<Channel[]>(queryKeys.channels, (old) =>
+        old?.map((c) => (c.id === detail.channel.id ? detail.channel : c)),
+      );
+      qc.setQueryData(queryKeys.channel(detail.channel.id), detail);
     },
   });
 }
@@ -241,13 +211,105 @@ export function useDeleteChannel() {
   });
 }
 
+/* ------------------------------ channel tokens ----------------------------- */
+
+export function useChannelTokens(channelId: string | null) {
+  return useQuery({
+    queryKey: queryKeys.channelTokens(channelId ?? ""),
+    queryFn: () => listChannelTokens(channelId!),
+    enabled: !!channelId,
+  });
+}
+
+export function useCreateChannelToken() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ channelId, input }: { channelId: string; input?: CreateChannelTokenRequest }) =>
+      createChannelToken(channelId, input),
+    onSuccess: (_, vars) => invalidateChannel(qc, vars.channelId),
+  });
+}
+
+export function useRevokeChannelToken() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ channelId, tokenId }: { channelId: string; tokenId: string }) =>
+      revokeChannelToken(channelId, tokenId),
+    onSuccess: (_, vars) => invalidateChannel(qc, vars.channelId),
+  });
+}
+
+export function useRotateChannelToken() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ channelId, tokenId }: { channelId: string; tokenId: string }) =>
+      rotateChannelToken(channelId, tokenId),
+    onSuccess: (_, vars) => invalidateChannel(qc, vars.channelId),
+  });
+}
+
+/* --------------------------- channel destinations -------------------------- */
+
+export function useChannelDestinations(channelId: string | null) {
+  return useQuery({
+    queryKey: queryKeys.channelDestinations(channelId ?? ""),
+    queryFn: () => listChannelDestinations(channelId!),
+    enabled: !!channelId,
+  });
+}
+
+export function useCreateDestination() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ channelId, input }: { channelId: string; input: CreateChannelDestinationRequest }) =>
+      createChannelDestination(channelId, input),
+    onSuccess: (_, vars) => invalidateChannel(qc, vars.channelId),
+  });
+}
+
+export function useUpdateDestination() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      channelId,
+      destinationId,
+      input,
+    }: {
+      channelId: string;
+      destinationId: string;
+      input: UpdateChannelDestinationRequest;
+    }) => updateChannelDestination(channelId, destinationId, input),
+    onSuccess: (_, vars) => invalidateChannel(qc, vars.channelId),
+  });
+}
+
+export function useDeleteDestination() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ channelId, destinationId }: { channelId: string; destinationId: string }) =>
+      deleteChannelDestination(channelId, destinationId),
+    onSuccess: (_, vars) => invalidateChannel(qc, vars.channelId),
+  });
+}
+
+export function useTestDestination(): UseMutationResult<
+  { success: boolean; message: string },
+  Error,
+  { channelId: string; destinationId: string; payload?: { title?: string; body?: string; priority?: string } }
+> {
+  return useMutation({
+    mutationFn: ({ channelId, destinationId, payload }) =>
+      testChannelDestination(channelId, destinationId, payload),
+  });
+}
+
 /* ---------------------------------- devices -------------------------------- */
 
 export function useDevices() {
   return useQuery({ queryKey: queryKeys.devices, queryFn: listDevices });
 }
 
-/** Idempotently registers this browser as a device (contract: session + installation id). */
+/** Idempotently registers this browser as a device. */
 export function useRegisterDevice() {
   const qc = useQueryClient();
   return useMutation({
@@ -269,47 +331,25 @@ export function useRevokeDevice() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: queryKeys.devices });
       void qc.invalidateQueries({ queryKey: queryKeys.pushSubscriptions });
+      void qc.invalidateQueries({ queryKey: queryKeys.channels });
     },
   });
 }
+
 export function useUpdateDevice() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, input }: { id: string; input: Parameters<typeof updateDevice>[1] }) =>
-      updateDevice(id, input),
+    mutationFn: ({ id, input }: { id: string; input: UpdateDeviceRequest }) => updateDevice(id, input),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: queryKeys.devices });
+      void qc.invalidateQueries({ queryKey: queryKeys.channels });
     },
   });
 }
+
 export function useTestDevice() {
   return useMutation({
     mutationFn: (id: string) => testDevice(id),
-  });
-}
-
-
-export function useDeviceSubscriptions(deviceId: string) {
-  return useQuery({
-    queryKey: queryKeys.deviceSubscriptions(deviceId),
-    queryFn: () => getDeviceSubscriptions(deviceId),
-    enabled: Boolean(deviceId),
-  });
-}
-
-export function useUpdateDeviceSubscriptions() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({
-      deviceId,
-      input,
-    }: {
-      deviceId: string;
-      input: Parameters<typeof updateDeviceSubscriptions>[1];
-    }) => updateDeviceSubscriptions(deviceId, input),
-    onSuccess: (_, vars) => {
-      void qc.invalidateQueries({ queryKey: queryKeys.deviceSubscriptions(vars.deviceId) });
-    },
   });
 }
 
@@ -354,42 +394,6 @@ export function useUpdateServerSettings(): UseMutationResult<SettingsResource, E
   });
 }
 
-/* ---------------------------- delivery targets ---------------------------- */
-
-export function useDeliveryTargets() {
-  return useQuery({ queryKey: queryKeys.deliveryTargets, queryFn: listDeliveryTargets });
-}
-
-export function useCreateDeliveryTarget(): UseMutationResult<DeliveryTarget, Error, CreateDeliveryTargetInput> {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: createDeliveryTarget,
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.deliveryTargets }),
-  });
-}
-
-export function useUpdateDeliveryTarget(): UseMutationResult<DeliveryTarget, Error, { id: string; input: UpdateDeliveryTargetInput }> {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, input }) => updateDeliveryTarget(id, input),
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.deliveryTargets }),
-  });
-}
-
-export function useDeleteDeliveryTarget(): UseMutationResult<void, Error, string> {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: deleteDeliveryTarget,
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.deliveryTargets }),
-  });
-}
-
-export function useTestDeliveryTarget(): UseMutationResult<{ success: boolean; message: string }, Error, { id: string; payload?: { title?: string; body?: string; priority?: string } }> {
-  return useMutation({
-    mutationFn: ({ id, payload }) => testDeliveryTarget(id, payload),
-  });
-}
-
 /* --------------------------------- helpers --------------------------------- */
 
 function browserLabel(): string {
@@ -404,4 +408,4 @@ function browserLabel(): string {
   return "Web";
 }
 
-export type { PushSubscriptionResource };
+export type { ChannelToken, ChannelDestination, Device, PushSubscriptionResource };

@@ -64,11 +64,7 @@ function SessionGate() {
     const unreachable = phase === "unreachable";
     // SSO edge auth (Authelia): anyone who reaches this gate signed in at the
     // edge, so bounce through the session bridge automatically. The
-    // sessionStorage flag runs the redirect at most once per tab — if the
-    // bridge still yields no usable session we show the manual screen (SSO
-    // button) instead of looping. Logout keeps the flag set, so signing out
-    // stays on the manual screen; recovery from a revoked session is the
-    // SSO button, never an automatic redirect.
+    // sessionStorage flag runs the redirect at most once per tab.
     let bridgeTried: boolean;
     try {
       bridgeTried = window.sessionStorage.getItem("pulse.bridge_tried") === "1";
@@ -155,13 +151,11 @@ function AuthenticatedApp() {
         void qc.invalidateQueries({ queryKey: ["messages"] });
         void qc.invalidateQueries({ queryKey: ["message", event.aggregate.id] });
         void qc.invalidateQueries({ queryKey: queryKeys.stats });
-      } else if (event.type.startsWith("source.")) {
-        void qc.invalidateQueries({ queryKey: queryKeys.sources });
-        void qc.invalidateQueries({ queryKey: ["messages"] });
       } else if (event.type === "device.updated") {
         void qc.invalidateQueries({ queryKey: queryKeys.devices });
       } else if (event.type === "delivery.updated") {
         void qc.invalidateQueries({ queryKey: queryKeys.pushSubscriptions });
+        void qc.invalidateQueries({ queryKey: queryKeys.channels });
       }
     });
     setRealtimeResyncHandler(() => {

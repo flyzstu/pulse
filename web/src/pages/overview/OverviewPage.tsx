@@ -5,7 +5,7 @@ import { PageHeader, PageBody } from "@/components/layout/PageHeader";
 import { SectionCard } from "@/components/ui/primitives";
 import { Badge } from "@/components/ui/badge";
 import { SourceAvatar } from "@/components/common/meta";
-import { useChannels, useMessagesPage, useSources, useStats } from "@/api/hooks";
+import { useChannels, useMessagesPage, useStats } from "@/api/hooks";
 import { useRealtime } from "@/websocket/client";
 import { useT, type TKey } from "@/i18n";
 import { isToday, timeAgo } from "@/utils";
@@ -14,7 +14,6 @@ import { detectCapability, isIOS } from "@/push/capability";
 export function OverviewPage() {
   const t = useT();
   const stats = useStats();
-  const sources = useSources().data ?? [];
   const channels = useChannels().data ?? [];
   const recent = useMessagesPage({ limit: 6 });
   const status = useRealtime((s) => s.status);
@@ -25,13 +24,12 @@ export function OverviewPage() {
   }, []);
 
   const recentMessages = recent.data?.pages.at(0)?.data ?? [];
-  const activeSources = sources.filter((s) => s.enabled).length;
 
   const statsTiles = [
     { label: t("ov.total"), value: stats.data?.total ?? 0 },
     { label: t("ov.today"), value: recentMessages.filter((m) => isToday(m.created_at)).length },
     { label: t("ov.unread"), value: stats.data?.unread ?? 0 },
-    { label: t("ov.activeSources"), value: activeSources },
+    { label: t("ov.channelsCount"), value: channels.length },
   ];
 
   return (

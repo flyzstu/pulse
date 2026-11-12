@@ -6,16 +6,19 @@ export type Schemas = components["schemas"];
 export type Message = Schemas["Message"];
 export type MessageStatus = Schemas["MessageStatus"];
 export type Priority = Schemas["Priority"];
-export type Source = Schemas["Source"];
-export type SourceSummary = Schemas["SourceSummary"];
-export type CreatedSource = Schemas["CreatedSource"];
-export type SourceType = Schemas["SourceType"];
 export type Channel = Schemas["Channel"];
+export type ChannelDetail = Schemas["ChannelDetail"];
+export type CreateChannelRequest = Schemas["CreateChannelRequest"];
+export type UpdateChannelRequest = Schemas["UpdateChannelRequest"];
+export type ChannelToken = Schemas["ChannelToken"];
+export type CreatedChannelToken = Schemas["CreatedChannelToken"];
+export type CreateChannelTokenRequest = Schemas["CreateChannelTokenRequest"];
+export type ChannelDestination = Schemas["ChannelDestination"];
+export type CreateChannelDestinationRequest = Schemas["CreateChannelDestinationRequest"];
+export type UpdateChannelDestinationRequest = Schemas["UpdateChannelDestinationRequest"];
 export type Device = Schemas["Device"];
 export type DevicePlatform = Schemas["RegisterDeviceRequest"]["platform"];
 export type UpdateDeviceRequest = Schemas["UpdateDeviceRequest"];
-export type DeviceChannelSubscription = Schemas["DeviceChannelSubscription"];
-export type UpdateDeviceSubscriptionsRequest = Schemas["UpdateDeviceSubscriptionsRequest"];
 export type PushSubscriptionResource = Schemas["PushSubscription"];
 export type Stats = Schemas["Stats"];
 export type SettingsResource = Schemas["Settings"];
@@ -30,7 +33,6 @@ export interface MessageListParams {
   status?: MessageStatus;
   priority?: Priority;
   channel?: string;
-  source_id?: string;
   starred?: boolean;
   q?: string;
 }
@@ -98,9 +100,6 @@ export type WsEventType =
   | "message.archived"
   | "message.restored"
   | "message.deleted"
-  | "source.created"
-  | "source.updated"
-  | "source.deleted"
   | "device.updated"
   | "delivery.updated";
 

@@ -11,12 +11,11 @@ interface InboxState {
   search: string;
   channel: string; // channel slug or "all"
   priority: string; // Priority or "all"
-  sourceId: string; // source UUID or "all"
   selectedId: string | null;
 
   setView: (v: InboxView) => void;
   setSearch: (s: string) => void;
-  setFilters: (patch: { channel?: string; priority?: string; sourceId?: string }) => void;
+  setFilters: (patch: { channel?: string; priority?: string }) => void;
   clearFilters: () => void;
   select: (id: string | null) => void;
 }
@@ -26,12 +25,11 @@ export const useInbox = create<InboxState>()((set) => ({
   search: "",
   channel: "all",
   priority: "all",
-  sourceId: "all",
   selectedId: null,
 
   setView: (view) => set({ view }),
   setSearch: (search) => set({ search }),
   setFilters: (patch) => set(patch),
-  clearFilters: () => set({ channel: "all", priority: "all", sourceId: "all" }),
+  clearFilters: () => set({ channel: "all", priority: "all" }),
   select: (selectedId) => set({ selectedId }),
 }));

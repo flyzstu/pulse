@@ -90,10 +90,13 @@ export interface paths {
         put?: never;
         /**
          * Create a message from an integration
-         * @description Requires a Source API key, not a dashboard session. The source identity
-         *     is derived from the key and MUST NOT be accepted from the request body.
-         *     Reusing an Idempotency-Key with the same request returns the original
-         *     result; reusing it with a different request returns 409.
+         * @description Requires a channel token, not a dashboard session. The channel and
+         *     sender label are derived from the token and MUST NOT be accepted from
+         *     the request body. `channel` remains accepted for one compatibility
+         *     window only when it equals the token's channel slug (409
+         *     `channel_conflict` otherwise). Reusing an Idempotency-Key with the same
+         *     request returns the original result; reusing it with a different
+         *     request returns 409.
          */
         post: operations["createMessage"];
         delete?: never;
@@ -132,65 +135,6 @@ export interface paths {
         patch: operations["updateMessage"];
         trace?: never;
     };
-    "/api/v1/sources": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List message sources */
-        get: operations["listSources"];
-        put?: never;
-        /** Create a source and issue its API key */
-        post: operations["createSource"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/sources/{source_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                source_id: components["schemas"]["UUID"];
-            };
-            cookie?: never;
-        };
-        /** Get source metadata */
-        get: operations["getSource"];
-        put?: never;
-        post?: never;
-        /**
-         * Disable a source
-         * @description Source deletion is a soft disable; historical messages retain source metadata.
-         */
-        delete: operations["deleteSource"];
-        options?: never;
-        head?: never;
-        /** Update source metadata or enabled state */
-        patch: operations["updateSource"];
-        trace?: never;
-    };
-    "/api/v1/sources/{source_id}/rotate-key": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Rotate source API key */
-        post: operations["rotateSourceKey"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/channels": {
         parameters: {
             query?: never;
@@ -218,7 +162,8 @@ export interface paths {
             };
             cookie?: never;
         };
-        get?: never;
+        /** Get a channel with its destinations */
+        get: operations["getChannel"];
         put?: never;
         post?: never;
         /**
@@ -230,6 +175,127 @@ export interface paths {
         head?: never;
         /** Update channel */
         patch: operations["updateChannel"];
+        trace?: never;
+    };
+    "/api/v1/channels/{channel_id}/tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        /** List sender tokens for a channel */
+        get: operations["listChannelTokens"];
+        put?: never;
+        /** Issue a sender token */
+        post: operations["createChannelToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channel_id}/tokens/{token_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: components["schemas"]["UUID"];
+                token_id: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revoke a sender token */
+        delete: operations["revokeChannelToken"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channel_id}/tokens/{token_id}/rotate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: components["schemas"]["UUID"];
+                token_id: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Rotate a sender token */
+        post: operations["rotateChannelToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channel_id}/destinations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        /** List delivery destinations */
+        get: operations["listChannelDestinations"];
+        put?: never;
+        /** Add a delivery destination */
+        post: operations["createChannelDestination"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channel_id}/destinations/{destination_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: components["schemas"]["UUID"];
+                destination_id: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a destination */
+        delete: operations["deleteChannelDestination"];
+        options?: never;
+        head?: never;
+        /** Update a destination. Redacted config values ("***") are ignored. */
+        patch: operations["updateChannelDestination"];
+        trace?: never;
+    };
+    "/api/v1/channels/{channel_id}/destinations/{destination_id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: components["schemas"]["UUID"];
+                destination_id: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send a test notification through a destination */
+        post: operations["testChannelDestination"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/devices": {
@@ -281,32 +347,12 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /** Update a device name, identifier, delivery type or config */
-        patch: operations["updateDevice"];
-        trace?: never;
-    };
-    "/api/v1/devices/{device_id}/subscriptions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                device_id: components["schemas"]["UUID"];
-            };
-            cookie?: never;
-        };
-        /** List channel subscriptions for a device */
-        get: operations["getDeviceSubscriptions"];
-        /** Batch update channel subscriptions for a device */
-        put: operations["updateDeviceSubscriptions"];
-        post?: never;
         /** Revoke a device and its push subscriptions */
         delete: operations["revokeDevice"];
         options?: never;
         head?: never;
-        patch?: never;
+        /** Update a device name, identifier or minimum priority */
+        patch: operations["updateDevice"];
         trace?: never;
     };
     "/api/v1/push/vapid-public-key": {
@@ -461,8 +507,6 @@ export interface components {
         Priority: "low" | "normal" | "high" | "critical";
         /** @enum {string} */
         MessageStatus: "unread" | "read" | "archived";
-        /** @enum {string} */
-        SourceType: "http" | "websocket" | "agent" | "system";
         HealthResponse: {
             /** @enum {string} */
             status: "ok" | "degraded";
@@ -511,7 +555,6 @@ export interface components {
         SourceSummary: {
             id: components["schemas"]["UUID"];
             name: string;
-            type: components["schemas"]["SourceType"];
         };
         Message: {
             id: components["schemas"]["UUID"];
@@ -532,67 +575,120 @@ export interface components {
             read_at?: string | null;
             /** Format: date-time */
             archived_at?: string | null;
-            target_devices?: string[] | null;
         };
         CreateMessageRequest: {
             title: string;
             body?: string;
-            /** @default general */
-            channel: string;
+            /** @description Deprecated compatibility field. When present it MUST equal the token's channel slug (409 `channel_conflict` otherwise); the token determines the channel. */
+            channel?: string;
             priority?: components["schemas"]["Priority"];
             dedup_key?: string;
             payload?: {
                 [key: string]: unknown;
             };
-            /** @description Optional list of target device identifiers or UUIDs. If omitted, routes to all devices subscribed to the channel. */
-            devices?: string[];
         };
         UpdateMessageRequest: {
             status?: components["schemas"]["MessageStatus"];
             starred?: boolean;
-        };
-        Source: {
-            id: components["schemas"]["UUID"];
-            name: string;
-            type: components["schemas"]["SourceType"];
-            description?: string | null;
-            enabled: boolean;
-            key_prefix?: string | null;
-            /** Format: date-time */
-            last_seen_at?: string | null;
-            /** Format: date-time */
-            created_at: string;
-        };
-        CreatedSource: components["schemas"]["Source"] & {
-            /** @description Plaintext key shown only once; never stored in plaintext. */
-            api_key: string;
-        };
-        CreateSourceRequest: {
-            name: string;
-            type: components["schemas"]["SourceType"];
-            description?: string;
-        };
-        UpdateSourceRequest: {
-            name?: string;
-            description?: string;
-            enabled?: boolean;
         };
         Channel: {
             id: components["schemas"]["UUID"];
             slug: string;
             name: string;
             description?: string | null;
+            push_enabled: boolean;
+            /** @enum {string} */
+            push_scope: "all" | "selected";
+            push_device_ids: components["schemas"]["UUID"][];
+            token_count: number;
+            destination_count: number;
             /** Format: date-time */
             created_at: string;
+        };
+        ChannelDetail: {
+            channel: components["schemas"]["Channel"];
+            destinations: components["schemas"]["ChannelDestination"][];
+            token?: components["schemas"]["CreatedChannelToken"];
         };
         CreateChannelRequest: {
             slug: string;
             name: string;
             description?: string;
+            /** @default true */
+            push_enabled: boolean;
+            /**
+             * @default all
+             * @enum {string}
+             */
+            push_scope: "all" | "selected";
+            push_device_ids?: components["schemas"]["UUID"][];
+            destinations?: components["schemas"]["CreateChannelDestinationRequest"][];
+            issue_token?: components["schemas"]["CreateChannelTokenRequest"];
         };
         UpdateChannelRequest: {
             name?: string;
             description?: string;
+            push_enabled?: boolean;
+            /** @enum {string} */
+            push_scope?: "all" | "selected";
+            push_device_ids?: components["schemas"]["UUID"][];
+        };
+        ChannelToken: {
+            id: components["schemas"]["UUID"];
+            channel_id: components["schemas"]["UUID"];
+            label: string;
+            key_prefix: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            last_used_at?: string | null;
+            /** Format: date-time */
+            revoked_at?: string | null;
+        };
+        CreatedChannelToken: components["schemas"]["ChannelToken"] & {
+            /** @description Plaintext sender token shown only once; never stored in plaintext. */
+            key: string;
+        };
+        CreateChannelTokenRequest: {
+            label?: string;
+        };
+        ChannelDestination: {
+            id: components["schemas"]["UUID"];
+            channel_id: components["schemas"]["UUID"];
+            name: string;
+            /** @enum {string} */
+            type: "bark" | "ntfy" | "webhook";
+            enabled: boolean;
+            /** @description Non-secret fields plus redacted secret fields ("***"). Secrets are write-only and never returned in plaintext. */
+            config: {
+                [key: string]: unknown;
+            };
+            min_priority: components["schemas"]["Priority"];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        CreateChannelDestinationRequest: {
+            name?: string;
+            /** @enum {string} */
+            type: "bark" | "ntfy" | "webhook";
+            /** @default true */
+            enabled: boolean;
+            config?: {
+                [key: string]: unknown;
+            };
+            min_priority?: components["schemas"]["Priority"];
+        };
+        UpdateChannelDestinationRequest: {
+            name?: string;
+            /** @enum {string} */
+            type?: "bark" | "ntfy" | "webhook";
+            enabled?: boolean;
+            config?: {
+                [key: string]: unknown;
+            };
+            min_priority?: components["schemas"]["Priority"];
         };
         Device: {
             id: components["schemas"]["UUID"];
@@ -603,11 +699,7 @@ export interface components {
             platform: "web" | "ios_pwa" | "android_pwa" | "desktop_pwa" | "unknown";
             user_agent?: string | null;
             enabled: boolean;
-            /** @enum {string} */
-            delivery_type?: "webpush" | "bark" | "webhook" | "all";
-            delivery_config?: {
-                [key: string]: unknown;
-            };
+            min_priority: components["schemas"]["Priority"];
             /** Format: date-time */
             last_seen_at: string | null;
             /** Format: date-time */
@@ -616,25 +708,7 @@ export interface components {
         UpdateDeviceRequest: {
             name?: string;
             identifier?: string;
-            /** @enum {string} */
-            delivery_type?: "webpush" | "bark" | "webhook" | "all";
-            delivery_config?: {
-                [key: string]: unknown;
-            };
-        };
-        DeviceChannelSubscription: {
-            channel_id: components["schemas"]["UUID"];
-            channel_slug: string;
-            channel_name: string;
-            enabled: boolean;
-            min_priority: components["schemas"]["Priority"];
-        };
-        UpdateDeviceSubscriptionsRequest: {
-            subscriptions: {
-                channel_slug: string;
-                enabled: boolean;
-                min_priority?: components["schemas"]["Priority"];
-            }[];
+            min_priority?: components["schemas"]["Priority"];
         };
         RegisterDeviceRequest: {
             installation_id: string;
@@ -893,7 +967,6 @@ export interface operations {
                 status?: components["schemas"]["MessageStatus"];
                 priority?: components["schemas"]["Priority"];
                 channel?: string;
-                source_id?: components["schemas"]["UUID"];
                 starred?: boolean;
                 /** @description Search title and body */
                 q?: string;
@@ -925,7 +998,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Client-generated key, scoped to the authenticated source */
+                /** @description Client-generated key, scoped to the authenticated channel token */
                 "Idempotency-Key": string;
             };
             path?: never;
@@ -964,7 +1037,6 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["Unprocessable"];
-            429: components["responses"]["RateLimited"];
         };
     };
     getMessage: {
@@ -1048,165 +1120,6 @@ export interface operations {
             422: components["responses"]["Unprocessable"];
         };
     };
-    listSources: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Sources */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DataResponse"] & {
-                        data?: components["schemas"]["Source"][];
-                    };
-                };
-            };
-            401: components["responses"]["Unauthorized"];
-        };
-    };
-    createSource: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateSourceRequest"];
-            };
-        };
-        responses: {
-            /** @description Source created. The plaintext API key is returned only once. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DataResponse"] & {
-                        data?: components["schemas"]["CreatedSource"];
-                    };
-                };
-            };
-            401: components["responses"]["Unauthorized"];
-            409: components["responses"]["Conflict"];
-            422: components["responses"]["Unprocessable"];
-        };
-    };
-    getSource: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                source_id: components["schemas"]["UUID"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Source */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DataResponse"] & {
-                        data?: components["schemas"]["Source"];
-                    };
-                };
-            };
-            401: components["responses"]["Unauthorized"];
-            404: components["responses"]["NotFound"];
-        };
-    };
-    deleteSource: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                source_id: components["schemas"]["UUID"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Source disabled */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            401: components["responses"]["Unauthorized"];
-            404: components["responses"]["NotFound"];
-        };
-    };
-    updateSource: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                source_id: components["schemas"]["UUID"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["UpdateSourceRequest"];
-            };
-        };
-        responses: {
-            /** @description Updated source */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DataResponse"] & {
-                        data?: components["schemas"]["Source"];
-                    };
-                };
-            };
-            401: components["responses"]["Unauthorized"];
-            404: components["responses"]["NotFound"];
-        };
-    };
-    rotateSourceKey: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                source_id: components["schemas"]["UUID"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description New plaintext key, returned only once */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DataResponse"] & {
-                        data?: {
-                            api_key: string;
-                            key_prefix: string;
-                        };
-                    };
-                };
-            };
-            401: components["responses"]["Unauthorized"];
-            404: components["responses"]["NotFound"];
-        };
-    };
     listChannels: {
         parameters: {
             query?: never;
@@ -1243,19 +1156,45 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Channel created */
+            /** @description Channel created with its destinations and optional sender token */
             201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["DataResponse"] & {
-                        data?: components["schemas"]["Channel"];
+                        data?: components["schemas"]["ChannelDetail"];
                     };
                 };
             };
             401: components["responses"]["Unauthorized"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    getChannel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Channel detail */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataResponse"] & {
+                        data?: components["schemas"]["ChannelDetail"];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
         };
     };
     deleteChannel: {
@@ -1309,6 +1248,247 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    listChannelTokens: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Channel tokens */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataResponse"] & {
+                        data?: components["schemas"]["ChannelToken"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    createChannelToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["CreateChannelTokenRequest"];
+            };
+        };
+        responses: {
+            /** @description Token issued. The plaintext key is returned only once. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataResponse"] & {
+                        data?: components["schemas"]["CreatedChannelToken"];
+                    };
+                };
+            };
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    revokeChannelToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: components["schemas"]["UUID"];
+                token_id: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Token revoked */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    rotateChannelToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: components["schemas"]["UUID"];
+                token_id: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description New plaintext key, returned only once */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataResponse"] & {
+                        data?: components["schemas"]["CreatedChannelToken"];
+                    };
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listChannelDestinations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Channel destinations */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataResponse"] & {
+                        data?: components["schemas"]["ChannelDestination"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    createChannelDestination: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateChannelDestinationRequest"];
+            };
+        };
+        responses: {
+            /** @description Destination created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataResponse"] & {
+                        data?: components["schemas"]["ChannelDestination"];
+                    };
+                };
+            };
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    deleteChannelDestination: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: components["schemas"]["UUID"];
+                destination_id: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Destination deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateChannelDestination: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: components["schemas"]["UUID"];
+                destination_id: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateChannelDestinationRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated destination */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataResponse"] & {
+                        data?: components["schemas"]["ChannelDestination"];
+                    };
+                };
+            };
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    testChannelDestination: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: components["schemas"]["UUID"];
+                destination_id: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Test delivered */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataResponse"] & {
+                        data?: {
+                            success: boolean;
+                            message: string;
+                        };
+                    };
+                };
+            };
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Unprocessable"];
         };
     };
     listDevices: {
@@ -1372,6 +1552,28 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
         };
     };
+    revokeDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                device_id: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Device revoked */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     updateDevice: {
         parameters: {
             query?: never;
@@ -1403,86 +1605,6 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["Unprocessable"];
-        };
-    };
-    getDeviceSubscriptions: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                device_id: components["schemas"]["UUID"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Device channel subscriptions */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DataResponse"] & {
-                        data?: components["schemas"]["DeviceChannelSubscription"][];
-                    };
-                };
-            };
-            401: components["responses"]["Unauthorized"];
-            404: components["responses"]["NotFound"];
-        };
-    };
-    updateDeviceSubscriptions: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                device_id: components["schemas"]["UUID"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["UpdateDeviceSubscriptionsRequest"];
-            };
-        };
-        responses: {
-            /** @description Updated channel subscriptions */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DataResponse"] & {
-                        data?: components["schemas"]["DeviceChannelSubscription"][];
-                    };
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthorized"];
-            404: components["responses"]["NotFound"];
-            422: components["responses"]["Unprocessable"];
-        };
-    };
-    revokeDevice: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                device_id: components["schemas"]["UUID"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Device revoked */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            401: components["responses"]["Unauthorized"];
-            404: components["responses"]["NotFound"];
         };
     };
     getVapidPublicKey: {

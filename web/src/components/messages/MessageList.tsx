@@ -140,7 +140,7 @@ export function MessageList({ selectedId, onSelect, variant }: Props) {
 
   function hasActiveFilters(): boolean {
     const s = useInbox.getState();
-    return s.channel !== "all" || s.priority !== "all" || s.sourceId !== "all" || s.search.trim() !== "";
+    return s.channel !== "all" || s.priority !== "all" || s.search.trim() !== "";
   }
 }
 

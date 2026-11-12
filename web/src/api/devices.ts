@@ -1,5 +1,5 @@
 import { requestData, request } from "./client";
-import type { Device, DeviceChannelSubscription, DevicePlatform, UpdateDeviceRequest, UpdateDeviceSubscriptionsRequest } from "./types";
+import type { Device, DevicePlatform, UpdateDeviceRequest } from "./types";
 
 export function listDevices(): Promise<Device[]> {
   return requestData<Device[]>("/api/v1/devices");
@@ -23,20 +23,6 @@ export function updateDevice(id: string, input: UpdateDeviceRequest): Promise<De
 export function testDevice(id: string): Promise<{ success: boolean; message: string }> {
   return requestData<{ success: boolean; message: string }>(`/api/v1/devices/${id}/test`, {
     method: "POST",
-  });
-}
-
-export function getDeviceSubscriptions(deviceId: string): Promise<DeviceChannelSubscription[]> {
-  return requestData<DeviceChannelSubscription[]>(`/api/v1/devices/${deviceId}/subscriptions`);
-}
-
-export function updateDeviceSubscriptions(
-  deviceId: string,
-  input: UpdateDeviceSubscriptionsRequest,
-): Promise<DeviceChannelSubscription[]> {
-  return requestData<DeviceChannelSubscription[]>(`/api/v1/devices/${deviceId}/subscriptions`, {
-    method: "PUT",
-    body: input,
   });
 }
 

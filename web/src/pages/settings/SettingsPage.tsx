@@ -106,12 +106,6 @@ export function SettingsPage() {
                 </Select>
               </Field>
 
-              <SwitchRow
-                label={t("set.pushEnabledLabel")}
-                checked={settings.data.push_enabled}
-                onCheckedChange={(v) => patch({ push_enabled: v })}
-              />
-
               <div className="border-t border-line pt-3">
                 <SwitchRow
                   label={t("set.quietEnable")}

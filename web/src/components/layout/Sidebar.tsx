@@ -6,7 +6,6 @@ import {
   Inbox,
   LogOut,
   MonitorSmartphone,
-  Plug,
   Settings,
   Star,
   Tags,
@@ -48,7 +47,6 @@ export function Sidebar({ collapsed }: { collapsed: boolean }) {
   ];
   const sections: NavItem[] = [
     { to: "/overview", label: t("nav.overview"), icon: Activity },
-    { to: "/sources", label: t("nav.sources"), icon: Plug },
     { to: "/channels", label: t("ch.title"), icon: Tags },
     { to: "/devices", label: t("nav.devices"), icon: MonitorSmartphone },
     { to: "/settings", label: t("nav.settings"), icon: Settings },

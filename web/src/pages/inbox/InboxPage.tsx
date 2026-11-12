@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useNavigate, useParams, useOutletContext, useLocation } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { useViewportMode } from "@/hooks/useViewportMode";
-import { useChannels, useMessagesPage, useMessage, useSources } from "@/api/hooks";
+import { useChannels, useMessagesPage, useMessage } from "@/api/hooks";
 import { useInbox } from "@/stores/inbox";
 import { useInboxParams } from "@/pages/inbox/useInboxParams";
 import { MessageList } from "@/components/messages/MessageList";
@@ -190,10 +190,8 @@ function FilterSheet({ open, onClose }: { open: boolean; onClose: () => void }) 
   const t = useT();
   const channel = useInbox((s) => s.channel);
   const priority = useInbox((s) => s.priority);
-  const sourceId = useInbox((s) => s.sourceId);
   const setFilters = useInbox((s) => s.setFilters);
   const channels = useChannels().data ?? [];
-  const sources = useSources().data ?? [];
 
   return (
     <Modal open={open} onOpenChange={(v) => (v ? undefined : onClose())} title={t("filters.title")} sheet>
@@ -219,22 +217,11 @@ function FilterSheet({ open, onClose }: { open: boolean; onClose: () => void }) 
             <option value="low">{t("priority.low")}</option>
           </Select>
         </div>
-        <div>
-          <Label>{t("filters.source")}</Label>
-          <Select value={sourceId} onChange={(e) => setFilters({ sourceId: e.target.value })} aria-label={t("filter.bySource")}>
-            <option value="all">{t("filter.allSources")}</option>
-            {sources.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </Select>
-        </div>
         <div className="flex justify-between pt-1">
           <Button
             variant="ghost"
             onClick={() => {
-              setFilters({ channel: "all", priority: "all", sourceId: "all" });
+              setFilters({ channel: "all", priority: "all" });
               onClose();
             }}
           >

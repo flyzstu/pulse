@@ -432,7 +432,8 @@
                 "source.deleted",
                 "device.updated",
                 "delivery.updated"
-              ]
+              ],
+              "$comment": "source.* are legacy event types kept so events recorded before v2.0 can still be replayed. v2.0 never emits them."
             }
           }
         }
