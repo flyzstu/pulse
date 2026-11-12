@@ -7,7 +7,9 @@ import { Button } from "@/components/ui/button";
 
 /**
  * JSON payload viewer: lightweight custom syntax highlighting (no heavy
- * highlighter dependency), collapsible, with copy-to-clipboard.
+ * highlighter dependency), collapsed by default, with copy-to-clipboard.
+ * The payload is machine-facing metadata, so it stays out of the way unless
+ * the reader explicitly expands it.
  */
 
 type Token = { text: string; cls: string };
@@ -49,7 +51,7 @@ function highlight(json: string): Token[] {
 
 export function PayloadViewer({ payload, messageId }: { payload: Record<string, unknown>; messageId: string }) {
   const t = useT();
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const json = useMemo(() => JSON.stringify(payload, null, 2), [payload]);
   const tokens = useMemo(() => highlight(json), [json]);
@@ -72,7 +74,7 @@ export function PayloadViewer({ payload, messageId }: { payload: Record<string, 
   };
 
   return (
-    <section aria-label={t("payload.label")} className="rounded-lg border border-line bg-surface-muted/50">
+    <section aria-label={t("payload.label")} className="rounded-lg border border-line bg-surface-muted/40">
       <header className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-3 py-2">
         <button
           onClick={() => setOpen((v) => !v)}
@@ -80,17 +82,21 @@ export function PayloadViewer({ payload, messageId }: { payload: Record<string, 
           aria-expanded={open}
         >
           <ChevronDown className={cn("size-3.5 transition-transform duration-150", !open && "-rotate-90")} />
-          {t("payload.label")}
-          <span className="text-[11px] font-normal text-ink-tertiary">{t("payload.jsonLines", { n: lines })}</span>
+          {open ? t("payload.label") : t("payload.show")}
+          {open ? (
+            <span className="text-[11px] font-normal text-ink-tertiary">{t("payload.jsonLines", { n: lines })}</span>
+          ) : null}
         </button>
         <div className="flex min-w-0 items-center gap-1">
           <Button variant="ghost" size="sm" onClick={copyId} title={t("detail.copyIdTitle")} className="min-w-0">
             <span className="max-w-32 truncate font-mono text-[11px]">{messageId}</span>
           </Button>
-          <Button variant="ghost" size="sm" onClick={copy} aria-label={t("payload.copyJson")} className="shrink-0">
-            {copied ? <Check className="size-3.5 text-success" /> : <Copy className="size-3.5" />}
-            {copied ? t("common.copied") : t("common.copy")}
-          </Button>
+          {open ? (
+            <Button variant="ghost" size="sm" onClick={copy} aria-label={t("payload.copyJson")} className="shrink-0">
+              {copied ? <Check className="size-3.5 text-success" /> : <Copy className="size-3.5" />}
+              {copied ? t("common.copied") : t("common.copy")}
+            </Button>
+          ) : null}
         </div>
       </header>
       {open && (

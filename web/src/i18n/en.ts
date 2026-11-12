@@ -103,6 +103,7 @@ export const en = {
 
   "payload.label": "Payload",
   "payload.jsonLines": "JSON · {n} lines",
+  "payload.show": "Show details",
   "payload.copyJson": "Copy JSON",
 
   "toast.markedRead": "Marked as read",

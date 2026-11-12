@@ -101,6 +101,7 @@ export const zh: Record<TKey, string> = {
 
   "payload.label": "数据负载",
   "payload.jsonLines": "JSON · {n} 行",
+  "payload.show": "查看详情",
   "payload.copyJson": "复制 JSON",
 
   "toast.markedRead": "已标为已读",

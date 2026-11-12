@@ -163,7 +163,7 @@ export function MessageDetail({ message: listMessage, onBack, showBack }: Props)
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 md:px-6 md:pb-8">
         {message.body ? <Markdown content={message.body} /> : null}
         {message.payload && Object.keys(message.payload).length > 0 ? (
-          <div className="mt-5">
+          <div className="mt-6">
             <PayloadViewer payload={message.payload} messageId={message.id} />
           </div>
         ) : null}
