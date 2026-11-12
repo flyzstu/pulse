@@ -16,7 +16,7 @@ type Pinger interface {
 	Ping(context.Context) error
 }
 
-func NewRouter(version string, db *pgxpool.Pool, vapidPublicKey, vapidPrivateKey, vapidSubject, dataEncryptionKey string, allowedOrigins []string, logger *slog.Logger) http.Handler {
+func NewRouter(version string, db *pgxpool.Pool, vapidPublicKey, vapidPrivateKey, vapidSubject, dataEncryptionKey string, allowedOrigins []string, logger *slog.Logger, oidcConfigs ...OIDCConfig) http.Handler {
 	registry := prometheus.NewRegistry()
 	metrics := newRequestMetrics(registry)
 
@@ -45,6 +45,11 @@ func NewRouter(version string, db *pgxpool.Pool, vapidPublicKey, vapidPrivateKey
 			createMessage(db, w, r)
 		})).ServeHTTP)
 		api.Get("/ws", func(w http.ResponseWriter, r *http.Request) { websocketEndpoint(db, allowedOrigins, w, r) })
+		if len(oidcConfigs) > 0 {
+			registerOIDCRoutes(api, db, oidcConfigs[0], logger)
+		} else {
+			api.Get("/auth/info", authInfoHandler(false))
+		}
 
 		dashboard := chi.NewRouter()
 		dashboard.Use(func(next http.Handler) http.Handler { return dashboardAuth(db, allowedOrigins, next) })

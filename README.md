@@ -61,6 +61,7 @@ Authoritative 接口契约定义于 `docs/contracts/`（v2.0），完整开发�
    - 全局 monotonic `BIGINT` 序列，实时 WebSocket 与事件流按游标断点续传。
 5. **安全加固**：
    - 频道令牌明文仅展示一次，服务端仅存 SHA-256 哈希；
+   - 仪表盘使用 Authelia OIDC（授权码 + PKCE + state/nonce），每浏览器独立会话，支持 RP-Initiated Logout；
    - 仪表盘全流程双提交 CSRF 校验（Origin 来源 + SameSite Cookie + X-CSRF-Token）；
    - Web Push 端点严格 SSRF 防护（拦截私网与环回地址，锁定 DNS 校验）；
    - 目的地配置脱敏、日志不打印 config。
@@ -77,14 +78,31 @@ Authoritative 接口契约定义于 `docs/contracts/`（v2.0），完整开发�
 | `PULSE_VERSION` | 否 | `v2.0.0` | 健康检查与状态接口上报的版本号 |
 | `PULSE_LOG_LEVEL` | 否 | `info` | 日志级别：`debug` / `info` / `warn` / `error` |
 | `PULSE_ALLOWED_ORIGINS` | 否 | — | 附加跨域白名单（逗号分隔，如本地开发 `http://localhost:5173`） |
-| `PULSE_SESSION_TOKEN` | 否 | — | 控制台初始 Bootstrap 会话密钥（存哈希一次性初始化） |
-| `PULSE_DATA_ENCRYPTION_KEY` | 推送必填 | — | 至少 32 字符，用于加密存储 Web Push 凭据 |
+| `PULSE_OIDC_ISSUER` | 生产必填 | — | Authelia issuer，例如 `https://sso.fly97.fun:8443` |
+| `PULSE_OIDC_CLIENT_ID` | 生产必填 | — | OIDC client id，例如 `pulse` |
+| `PULSE_OIDC_CLIENT_SECRET` | 生产必填 | — | OIDC client secret 明文（Authelia 侧存哈希） |
+| `PULSE_OIDC_REDIRECT_URL` | 生产必填 | — | 必须与 Authelia `redirect_uris` 一致 |
+| `PULSE_OIDC_POST_LOGOUT_REDIRECT_URL` | 否 | — | RP-Initiated Logout 后跳回地址 |
+| `PULSE_OIDC_SCOPES` | 否 | `openid profile email groups` | OIDC scopes |
+| `PULSE_SESSION_TTL_HOURS` | 否 | `720` | OIDC 会话有效期（1–8760 小时） |
+| `PULSE_ALLOWED_USER` | 否 | — | 只允许该 sub/username/email 登录 |
+| `PULSE_SESSION_TOKEN` | 否 | — | 仅 OIDC 未启用时的开发/break-glass 会话；OIDC 启用时忽略 |
+| `PULSE_DATA_ENCRYPTION_KEY` | 推送/OIDC 必填 | — | 至少 32 字符，用于加密存储 Web Push 凭据、OIDC state 和 ID Token |
 | `PULSE_VAPID_PUBLIC_KEY` | 推送必填 | — | Web Push VAPID 公钥 |
 | `PULSE_VAPID_PRIVATE_KEY` | 推送必填 | — | Web Push VAPID 私钥（严禁外泄） |
 | `PULSE_VAPID_SUBJECT` | 否 | `mailto:admin@example.com` | VAPID 联系人 Subject |
 | `PULSE_SHUTDOWN_TIMEOUT_SECONDS` | 否 | `10` | 优雅停机超时时间 (1–300 秒) |
 
 ---
+
+---
+
+### 接入 Authelia OIDC
+
+生产环境使用 Authelia 作为 OIDC IdP。客户端注册、密钥生成和 `pulse-secrets` 更新步骤见：
+`deployments/kubernetes/authelia-oidc-client.md`。
+
+后端 Pod 需要能访问 `PULSE_OIDC_ISSUER`（默认 `https://sso.fly97.fun:8443`）的 discovery、token 和 JWKS 端点。
 
 ---
 

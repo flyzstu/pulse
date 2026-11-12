@@ -68,3 +68,72 @@ func setOIDCEnv(t *testing.T) {
 	t.Setenv("PULSE_SESSION_TTL_HOURS", "2")
 	t.Setenv("PULSE_ALLOWED_USER", "alice@example.com")
 }
+
+func TestLoadConfigOIDC(t *testing.T) {
+	setOIDCEnv(t)
+	cfg, err := LoadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.OIDCEnabled() {
+		t.Fatal("OIDC should be enabled")
+	}
+	if cfg.OIDCClientID != "pulse" || cfg.OIDCClientSecret != "client-secret" {
+		t.Fatalf("unexpected client config: %+v", cfg)
+	}
+	if cfg.OIDCIssuer != "https://sso.example.com:8443" {
+		t.Fatalf("issuer with port lost: %q", cfg.OIDCIssuer)
+	}
+	if len(cfg.OIDCScopes) != 4 || cfg.OIDCScopes[3] != "groups" {
+		t.Fatalf("scopes=%v", cfg.OIDCScopes)
+	}
+	if cfg.SessionTTL.Hours() != 2 || cfg.AllowedUser != "alice@example.com" {
+		t.Fatalf("ttl=%s allowed=%q", cfg.SessionTTL, cfg.AllowedUser)
+	}
+}
+
+func TestLoadConfigOIDCRejectsIncompleteAndInvalid(t *testing.T) {
+	t.Run("missing client secret", func(t *testing.T) {
+		setOIDCEnv(t)
+		t.Setenv("PULSE_OIDC_CLIENT_SECRET", "")
+		if _, err := LoadConfig(); err == nil {
+			t.Fatal("missing client secret accepted")
+		}
+	})
+	t.Run("http issuer", func(t *testing.T) {
+		setOIDCEnv(t)
+		t.Setenv("PULSE_OIDC_ISSUER", "http://sso.example.com")
+		if _, err := LoadConfig(); err == nil {
+			t.Fatal("http issuer accepted")
+		}
+	})
+	t.Run("issuer with path", func(t *testing.T) {
+		setOIDCEnv(t)
+		t.Setenv("PULSE_OIDC_ISSUER", "https://sso.example.com/oidc")
+		if _, err := LoadConfig(); err == nil {
+			t.Fatal("issuer with path accepted")
+		}
+	})
+	t.Run("missing encryption key", func(t *testing.T) {
+		setOIDCEnv(t)
+		t.Setenv("PULSE_DATA_ENCRYPTION_KEY", "")
+		if _, err := LoadConfig(); err == nil {
+			t.Fatal("missing encryption key accepted")
+		}
+	})
+	t.Run("invalid ttl", func(t *testing.T) {
+		setOIDCEnv(t)
+		t.Setenv("PULSE_SESSION_TTL_HOURS", "0")
+		if _, err := LoadConfig(); err == nil {
+			t.Fatal("invalid ttl accepted")
+		}
+	})
+	t.Run("partial oidc without issuer", func(t *testing.T) {
+		t.Setenv("PULSE_DATABASE_URL", "postgres://pulse:secret@localhost:5432/pulse")
+		t.Setenv("PULSE_OIDC_ISSUER", "")
+		t.Setenv("PULSE_OIDC_CLIENT_ID", "pulse")
+		if _, err := LoadConfig(); err == nil {
+			t.Fatal("partial OIDC config accepted")
+		}
+	})
+}

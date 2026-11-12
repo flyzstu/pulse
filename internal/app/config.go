@@ -22,7 +22,18 @@ type Config struct {
 	VAPIDPrivateKey   string
 	VAPIDSubject      string
 	ShutdownDelay     time.Duration
+
+	OIDCIssuer                string
+	OIDCClientID              string
+	OIDCClientSecret          string
+	OIDCRedirectURL           string
+	OIDCPostLogoutRedirectURL string
+	OIDCScopes                []string
+	AllowedUser               string
+	SessionTTL                time.Duration
 }
+
+func (c Config) OIDCEnabled() bool { return c.OIDCIssuer != "" }
 
 func LoadConfig() (Config, error) {
 	cfg := Config{
@@ -37,6 +48,50 @@ func LoadConfig() (Config, error) {
 		VAPIDPublicKey:    os.Getenv("PULSE_VAPID_PUBLIC_KEY"),
 		VAPIDPrivateKey:   os.Getenv("PULSE_VAPID_PRIVATE_KEY"),
 		VAPIDSubject:      envOr("PULSE_VAPID_SUBJECT", "mailto:admin@example.com"),
+
+		OIDCIssuer:                strings.TrimRight(os.Getenv("PULSE_OIDC_ISSUER"), "/"),
+		OIDCClientID:              os.Getenv("PULSE_OIDC_CLIENT_ID"),
+		OIDCClientSecret:          os.Getenv("PULSE_OIDC_CLIENT_SECRET"),
+		OIDCRedirectURL:           os.Getenv("PULSE_OIDC_REDIRECT_URL"),
+		OIDCPostLogoutRedirectURL: os.Getenv("PULSE_OIDC_POST_LOGOUT_REDIRECT_URL"),
+		AllowedUser:               strings.TrimSpace(os.Getenv("PULSE_ALLOWED_USER")),
+	}
+
+	scopes := parseScopes(os.Getenv("PULSE_OIDC_SCOPES"))
+	if len(scopes) == 0 {
+		scopes = []string{"openid", "profile", "email", "groups"}
+	}
+	cfg.OIDCScopes = scopes
+
+	sessionTTLHours, err := strconv.Atoi(envOr("PULSE_SESSION_TTL_HOURS", "720"))
+	if err != nil || sessionTTLHours < 1 || sessionTTLHours > 8760 {
+		return Config{}, fmt.Errorf("PULSE_SESSION_TTL_HOURS must be between 1 and 8760")
+	}
+	cfg.SessionTTL = time.Duration(sessionTTLHours) * time.Hour
+
+	if cfg.OIDCIssuer != "" {
+		if cfg.OIDCClientID == "" || cfg.OIDCClientSecret == "" || cfg.OIDCRedirectURL == "" {
+			return Config{}, fmt.Errorf("PULSE_OIDC_ISSUER requires PULSE_OIDC_CLIENT_ID, PULSE_OIDC_CLIENT_SECRET and PULSE_OIDC_REDIRECT_URL")
+		}
+		issuer, err := url.Parse(cfg.OIDCIssuer)
+		if err != nil || issuer.Scheme != "https" || issuer.Host == "" || issuer.Path != "" {
+			return Config{}, fmt.Errorf("PULSE_OIDC_ISSUER must be an https origin without a path")
+		}
+		redirect, err := url.Parse(cfg.OIDCRedirectURL)
+		if err != nil || redirect.Scheme != "https" || redirect.Host == "" {
+			return Config{}, fmt.Errorf("PULSE_OIDC_REDIRECT_URL must be an https URL")
+		}
+		if cfg.OIDCPostLogoutRedirectURL != "" {
+			postLogout, err := url.Parse(cfg.OIDCPostLogoutRedirectURL)
+			if err != nil || postLogout.Scheme != "https" || postLogout.Host == "" {
+				return Config{}, fmt.Errorf("PULSE_OIDC_POST_LOGOUT_REDIRECT_URL must be an https URL")
+			}
+		}
+		if cfg.DataEncryptionKey == "" {
+			return Config{}, fmt.Errorf("PULSE_OIDC_ISSUER requires PULSE_DATA_ENCRYPTION_KEY")
+		}
+	} else if cfg.OIDCClientID != "" || cfg.OIDCClientSecret != "" || cfg.OIDCRedirectURL != "" {
+		return Config{}, fmt.Errorf("PULSE_OIDC_CLIENT_ID, PULSE_OIDC_CLIENT_SECRET and PULSE_OIDC_REDIRECT_URL require PULSE_OIDC_ISSUER")
 	}
 
 	shutdownSeconds, err := strconv.Atoi(envOr("PULSE_SHUTDOWN_TIMEOUT_SECONDS", "10"))
@@ -71,6 +126,20 @@ func LoadConfig() (Config, error) {
 		return Config{}, fmt.Errorf("PULSE_LOG_LEVEL must be debug, info, warn, or error")
 	}
 	return cfg, nil
+}
+
+func parseScopes(raw string) []string {
+	raw = strings.ReplaceAll(raw, ",", " ")
+	fields := strings.Fields(raw)
+	seen := map[string]bool{}
+	out := make([]string, 0, len(fields))
+	for _, scope := range fields {
+		if scope != "" && !seen[scope] {
+			seen[scope] = true
+			out = append(out, scope)
+		}
+	}
+	return out
 }
 
 func parseAllowedOrigins(raw string) []string {

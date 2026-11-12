@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -40,13 +41,29 @@ func run() error {
 	if err := database.ApplyMigrations(cfg.DatabaseURL, cfg.MigrationsDir); err != nil {
 		return err
 	}
-	if err := httpapi.BootstrapSession(startupCtx, db.Pool, cfg.SessionToken); err != nil {
+	var oidcConfigs []httpapi.OIDCConfig
+	if cfg.OIDCEnabled() {
+		oidcCtx, cancelOIDC := context.WithTimeout(context.Background(), 15*time.Second)
+		client, err := httpapi.NewRemoteOIDC(oidcCtx, cfg.OIDCIssuer, cfg.OIDCClientID, cfg.OIDCClientSecret, cfg.OIDCRedirectURL, cfg.OIDCScopes)
+		cancelOIDC()
+		if err != nil {
+			return fmt.Errorf("initialize OIDC: %w", err)
+		}
+		oidcConfigs = append(oidcConfigs, httpapi.OIDCConfig{
+			Client:        client,
+			AllowedUser:   cfg.AllowedUser,
+			SessionTTL:    cfg.SessionTTL,
+			DataKey:       cfg.DataEncryptionKey,
+			PostLogoutURL: cfg.OIDCPostLogoutRedirectURL,
+			SecureCookies: true,
+		})
+	} else if err := httpapi.BootstrapSession(startupCtx, db.Pool, cfg.SessionToken); err != nil {
 		return err
 	}
 
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           httpapi.NewRouter(cfg.Version, db.Pool, cfg.VAPIDPublicKey, cfg.VAPIDPrivateKey, cfg.VAPIDSubject, cfg.DataEncryptionKey, cfg.AllowedOrigins, logger),
+		Handler:           httpapi.NewRouter(cfg.Version, db.Pool, cfg.VAPIDPublicKey, cfg.VAPIDPrivateKey, cfg.VAPIDSubject, cfg.DataEncryptionKey, cfg.AllowedOrigins, logger, oidcConfigs...),
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}

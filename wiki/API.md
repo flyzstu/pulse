@@ -26,7 +26,8 @@ Pulse 是单用户系统，有两条完全隔离的认证轨道：
 - **令牌决定频道**：token 在创建时绑定频道，`POST /api/v1/messages` 不再接受路由参数。
 - 令牌明文只在创建/轮换时返回一次，服务端仅存 SHA-256。
 - 仪表盘变更请求必须带 `X-CSRF-Token`，值等于 `pulse_csrf` cookie；缺失/不匹配 → `400 csrf_failed`。
-- 会话由部署方通过 `PULSE_SESSION_TOKEN` 建立，无登录端点。
+- 仪表盘登录使用 Authelia OIDC（授权码 + PKCE + state/nonce）：`/api/v1/auth/login` → Authelia → `/api/v1/auth/callback` → 下发 `pulse_session` + `pulse_csrf`；`/api/v1/auth/logout` 撤销本地会话并触发 RP-Initiated Logout。
+- `PULSE_SESSION_TOKEN` 仅用于 OIDC 未启用时的开发/break-glass；OIDC 启用时忽略。
 
 ---
 

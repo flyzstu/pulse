@@ -35,11 +35,33 @@ spec:
                 secretKeyRef:
                   name: pulse-secrets
                   key: database-url
-            - name: PULSE_SESSION_TOKEN
+            # OIDC login (Authelia). The client secret and optional allowed
+            # user live in the pulse-secrets Secret; no static session token.
+            - name: PULSE_OIDC_ISSUER
+              value: https://sso.fly97.fun:8443
+            - name: PULSE_OIDC_CLIENT_ID
+              value: pulse
+            - name: PULSE_OIDC_CLIENT_SECRET
               valueFrom:
                 secretKeyRef:
                   name: pulse-secrets
-                  key: session-token
+                  key: oidc-client-secret
+            - name: PULSE_OIDC_REDIRECT_URL
+              value: https://pulse.fly97.fun:8443/api/v1/auth/callback
+            # Authelia 4.39 exposes no end_session_endpoint, so sign-out is
+            # local-only; this value takes effect once the IdP supports it.
+            - name: PULSE_OIDC_POST_LOGOUT_REDIRECT_URL
+              value: https://pulse.fly97.fun:8443/
+            - name: PULSE_OIDC_SCOPES
+              value: "openid profile email groups"
+            - name: PULSE_SESSION_TTL_HOURS
+              value: "720"
+            - name: PULSE_ALLOWED_USER
+              valueFrom:
+                secretKeyRef:
+                  name: pulse-secrets
+                  key: allowed-user
+                  optional: true
             - name: PULSE_DATA_ENCRYPTION_KEY
               valueFrom:
                 secretKeyRef:

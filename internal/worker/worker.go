@@ -92,6 +92,9 @@ func (w *Worker) Run(ctx context.Context) {
 		if err := w.cleanupExpiredSubscriptions(ctx); err != nil && ctx.Err() == nil {
 			w.logger.ErrorContext(ctx, "subscription cleanup failed", "error", err)
 		}
+		if err := w.cleanupExpiredSessions(ctx); err != nil && ctx.Err() == nil {
+			w.logger.ErrorContext(ctx, "session cleanup failed", "error", err)
+		}
 		if err := w.cleanupExpiredEvents(ctx); err != nil && ctx.Err() == nil {
 			w.logger.ErrorContext(ctx, "event retention cleanup failed", "error", err)
 		}
@@ -342,6 +345,11 @@ func (w *Worker) claimDeliveries(ctx context.Context, limit int) ([]delivery, er
 
 func (w *Worker) cleanupExpiredSubscriptions(ctx context.Context) error {
 	_, err := w.db.Exec(ctx, `UPDATE push_subscriptions SET disabled_at=now(),updated_at=now() WHERE disabled_at IS NULL AND expiration_time IS NOT NULL AND expiration_time < (extract(epoch FROM now())*1000)::bigint`)
+	return err
+}
+
+func (w *Worker) cleanupExpiredSessions(ctx context.Context) error {
+	_, err := w.db.Exec(ctx, `DELETE FROM sessions WHERE expires_at < now() - interval '7 days'`)
 	return err
 }
 
