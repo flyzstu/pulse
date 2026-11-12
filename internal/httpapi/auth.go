@@ -7,13 +7,16 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type authContextKey struct{}
 type authIdentity struct {
-	sourceID string
-	isSource bool
+	TokenID     uuid.UUID
+	ChannelID   uuid.UUID
+	ChannelSlug string
+	Label       string
 }
 
 func BootstrapSession(ctx context.Context, db *pgxpool.Pool, token string) error {
@@ -47,22 +50,29 @@ func dashboardAuth(db *pgxpool.Pool, allowedOrigins []string, next http.Handler)
 	})
 }
 
-func sourceAuth(db *pgxpool.Pool, next http.Handler) http.Handler {
+// channelAuth resolves a Bearer key to its channel token. The channel is
+// implied by the token: senders never choose a channel per request.
+func channelAuth(db *pgxpool.Pool, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		authorization := strings.Fields(r.Header.Get("Authorization"))
 		if len(authorization) != 2 || !strings.EqualFold(authorization[0], "Bearer") {
-			writeError(w, r, http.StatusUnauthorized, "unauthorized", "Source API key required")
+			writeError(w, r, http.StatusUnauthorized, "unauthorized", "Channel token required")
 			return
 		}
 		hash := sha256.Sum256([]byte(authorization[1]))
-		var sourceID string
-		err := db.QueryRow(r.Context(), `SELECT a.source_id::text FROM api_keys a JOIN sources s ON s.id=a.source_id WHERE a.key_hash=$1 AND a.revoked_at IS NULL AND s.enabled AND s.deleted_at IS NULL`, hash[:]).Scan(&sourceID)
+		var identity authIdentity
+		err := db.QueryRow(r.Context(),
+			`SELECT t.id, t.channel_id, c.slug, t.label
+			 FROM channel_tokens t
+			 JOIN channels c ON c.id = t.channel_id
+			 WHERE t.key_hash=$1 AND t.revoked_at IS NULL`,
+			hash[:]).Scan(&identity.TokenID, &identity.ChannelID, &identity.ChannelSlug, &identity.Label)
 		if err != nil {
-			writeError(w, r, http.StatusUnauthorized, "unauthorized", "Invalid source API key")
+			writeError(w, r, http.StatusUnauthorized, "unauthorized", "Invalid channel token")
 			return
 		}
-		_, _ = db.Exec(r.Context(), `UPDATE sources SET last_seen_at=now() WHERE id=$1`, sourceID)
-		ctx := context.WithValue(r.Context(), authContextKey{}, authIdentity{sourceID: sourceID, isSource: true})
+		_, _ = db.Exec(r.Context(), `UPDATE channel_tokens SET last_used_at=now() WHERE id=$1`, identity.TokenID)
+		ctx := context.WithValue(r.Context(), authContextKey{}, identity)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }

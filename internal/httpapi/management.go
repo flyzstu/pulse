@@ -19,22 +19,17 @@ import (
 	"github.com/pulse/pulse-server/internal/outbox"
 )
 
-type sourceRecord struct {
-	ID          uuid.UUID  `json:"id"`
-	Name        string     `json:"name"`
-	Type        string     `json:"type"`
-	Description *string    `json:"description"`
-	Enabled     bool       `json:"enabled"`
-	KeyPrefix   *string    `json:"key_prefix"`
-	LastSeenAt  *time.Time `json:"last_seen_at"`
-	CreatedAt   time.Time  `json:"created_at"`
-}
 type channelRecord struct {
-	ID          uuid.UUID `json:"id"`
-	Slug        string    `json:"slug"`
-	Name        string    `json:"name"`
-	Description *string   `json:"description"`
-	CreatedAt   time.Time `json:"created_at"`
+	ID               uuid.UUID `json:"id"`
+	Slug             string    `json:"slug"`
+	Name             string    `json:"name"`
+	Description      *string   `json:"description"`
+	PushEnabled      bool      `json:"push_enabled"`
+	PushScope        string    `json:"push_scope"`
+	PushDeviceIDs    []string  `json:"push_device_ids"`
+	TokenCount       int       `json:"token_count"`
+	DestinationCount int       `json:"destination_count"`
+	CreatedAt        time.Time `json:"created_at"`
 }
 type pushRecord struct {
 	ID             uuid.UUID `json:"id"`
@@ -44,229 +39,67 @@ type pushRecord struct {
 	CreatedAt      time.Time `json:"created_at"`
 }
 
+type createChannelRequest struct {
+	Slug          string             `json:"slug"`
+	Name          string             `json:"name"`
+	Description   *string            `json:"description,omitempty"`
+	PushEnabled   *bool              `json:"push_enabled,omitempty"`
+	PushScope     string             `json:"push_scope,omitempty"`
+	PushDeviceIDs []string           `json:"push_device_ids,omitempty"`
+	Destinations  []destinationInput `json:"destinations,omitempty"`
+	IssueToken    *issueTokenInput   `json:"issue_token,omitempty"`
+}
+
+type updateChannelRequest struct {
+	Name          *string   `json:"name,omitempty"`
+	Description   *string   `json:"description,omitempty"`
+	PushEnabled   *bool     `json:"push_enabled,omitempty"`
+	PushScope     *string   `json:"push_scope,omitempty"`
+	PushDeviceIDs *[]string `json:"push_device_ids,omitempty"`
+}
+
 func insertManagementEvent(r *http.Request, tx pgx.Tx, eventType, aggregateType string, id uuid.UUID, data map[string]any) error {
 	_, err := outbox.Insert(r.Context(), tx, eventType, aggregateType, id, data)
 	return err
 }
 
 func registerManagementRoutes(r chi.Router, db *pgxpool.Pool, vapidPublicKey, vapidPrivateKey, vapidSubject, dataEncryptionKey string) {
-	r.Get("/sources", func(w http.ResponseWriter, r *http.Request) { listSources(db, w, r) })
-	r.Post("/sources", func(w http.ResponseWriter, r *http.Request) { createSource(db, w, r) })
-	r.Get("/sources/{source_id}", func(w http.ResponseWriter, r *http.Request) { getSource(db, w, r) })
-	r.Patch("/sources/{source_id}", func(w http.ResponseWriter, r *http.Request) { updateSource(db, w, r) })
-	r.Delete("/sources/{source_id}", func(w http.ResponseWriter, r *http.Request) { deleteSource(db, w, r) })
-	r.Post("/sources/{source_id}/rotate-key", func(w http.ResponseWriter, r *http.Request) { rotateSourceKey(db, w, r) })
 	r.Get("/channels", func(w http.ResponseWriter, r *http.Request) { listChannels(db, w, r) })
 	r.Post("/channels", func(w http.ResponseWriter, r *http.Request) { createChannel(db, w, r) })
+	r.Get("/channels/{channel_id}", func(w http.ResponseWriter, r *http.Request) { getChannel(db, w, r) })
 	r.Patch("/channels/{channel_id}", func(w http.ResponseWriter, r *http.Request) { updateChannel(db, w, r) })
 	r.Delete("/channels/{channel_id}", func(w http.ResponseWriter, r *http.Request) { deleteChannel(db, w, r) })
+	registerChannelTokenRoutes(r, db)
+	registerChannelDestinationRoutes(r, db)
 	r.Get("/devices", func(w http.ResponseWriter, r *http.Request) { listDevices(db, w, r) })
 	r.Post("/devices/register", func(w http.ResponseWriter, r *http.Request) { registerDevice(db, w, r) })
 	r.Post("/devices", func(w http.ResponseWriter, r *http.Request) { registerDevice(db, w, r) })
 	r.Patch("/devices/{device_id}", func(w http.ResponseWriter, r *http.Request) { updateDevice(db, w, r) })
 	r.Delete("/devices/{device_id}", func(w http.ResponseWriter, r *http.Request) { revokeDevice(db, w, r) })
-	r.Get("/devices/{device_id}/subscriptions", func(w http.ResponseWriter, r *http.Request) { getDeviceSubscriptions(db, w, r) })
-	r.Put("/devices/{device_id}/subscriptions", func(w http.ResponseWriter, r *http.Request) { updateDeviceSubscriptions(db, w, r) })
-	r.Post("/devices/{device_id}/test", func(w http.ResponseWriter, r *http.Request) { testDevice(db, vapidPublicKey, vapidPrivateKey, vapidSubject, dataEncryptionKey, w, r) })
+	r.Post("/devices/{device_id}/test", func(w http.ResponseWriter, r *http.Request) {
+		testDevice(db, vapidPublicKey, vapidPrivateKey, vapidSubject, dataEncryptionKey, w, r)
+	})
 }
 
-func listSources(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
-	rows, err := db.Query(r.Context(), `SELECT s.id,s.name,s.type,s.description,s.enabled,a.key_prefix,s.last_seen_at,s.created_at FROM sources s LEFT JOIN LATERAL(SELECT key_prefix FROM api_keys WHERE source_id=s.id AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1)a ON true WHERE s.deleted_at IS NULL ORDER BY s.created_at DESC`)
-	if err != nil {
-		writeError(w, r, 500, "internal_error", "Unable to list sources")
-		return
-	}
-	defer rows.Close()
-	items := []sourceRecord{}
-	for rows.Next() {
-		var x sourceRecord
-		if err := rows.Scan(&x.ID, &x.Name, &x.Type, &x.Description, &x.Enabled, &x.KeyPrefix, &x.LastSeenAt, &x.CreatedAt); err != nil {
-			writeError(w, r, 500, "internal_error", "Unable to list sources")
-			return
-		}
-		items = append(items, x)
-	}
-	if rows.Err() != nil {
-		writeError(w, r, 500, "internal_error", "Unable to list sources")
-		return
-	}
-	writeJSON(w, 200, map[string]any{"data": items})
+const channelSelect = `SELECT c.id,c.slug,c.name,c.description,c.push_enabled,c.push_scope,c.created_at,
+	(SELECT count(*)::int FROM channel_tokens t WHERE t.channel_id=c.id AND t.revoked_at IS NULL),
+	(SELECT count(*)::int FROM channel_destinations d WHERE d.channel_id=c.id),
+	COALESCE((SELECT array_agg(cpd.device_id::text) FROM channel_push_devices cpd WHERE cpd.channel_id=c.id), '{}')
+	FROM channels c`
+
+type channelQuerier interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+	QueryRow(context.Context, string, ...any) pgx.Row
 }
-func createSource(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Name        string  `json:"name"`
-		Type        string  `json:"type"`
-		Description *string `json:"description,omitempty"`
-	}
-	if decodeJSON(r, &req) != nil || strings.TrimSpace(req.Name) == "" || len(req.Name) > 100 || !contains([]string{"http", "websocket", "agent", "system"}, req.Type) {
-		writeError(w, r, 422, "validation_failed", "Invalid source fields")
-		return
-	}
-	token, err := newSecret("psk_")
-	if err != nil {
-		writeError(w, r, 500, "internal_error", "Unable to create source")
-		return
-	}
-	hash := sha256.Sum256([]byte(token))
-	prefix := token[:min(len(token), 12)]
-	tx, err := db.Begin(r.Context())
-	if err != nil {
-		writeError(w, r, 500, "internal_error", "Unable to create source")
-		return
-	}
-	defer func() { _ = tx.Rollback(r.Context()) }()
-	var x sourceRecord
-	err = tx.QueryRow(r.Context(), `INSERT INTO sources(name,type,description) VALUES($1,$2,$3) RETURNING id,name,type,description,enabled,created_at`, req.Name, req.Type, req.Description).Scan(&x.ID, &x.Name, &x.Type, &x.Description, &x.Enabled, &x.CreatedAt)
-	if err != nil {
-		writeError(w, r, 500, "internal_error", "Unable to create source")
-		return
-	}
-	if _, err := tx.Exec(r.Context(), `INSERT INTO api_keys(source_id,key_hash,key_prefix) VALUES($1,$2,$3)`, x.ID, hash[:], prefix); err != nil {
-		writeError(w, r, 500, "internal_error", "Unable to create source key")
-		return
-	}
-	if err := insertManagementEvent(r, tx, "source.created", "source", x.ID, map[string]any{"id": x.ID, "name": x.Name, "type": x.Type}); err != nil {
-		writeError(w, r, 500, "internal_error", "Unable to record source event")
-		return
-	}
-	if err := tx.Commit(r.Context()); err != nil {
-		writeError(w, r, 500, "internal_error", "Unable to create source")
-		return
-	}
-	writeJSON(w, 201, map[string]any{"data": map[string]any{"id": x.ID, "name": x.Name, "type": x.Type, "description": x.Description, "enabled": x.Enabled, "key_prefix": prefix, "last_seen_at": nil, "created_at": x.CreatedAt, "api_key": token}})
-}
-func getSource(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
-	id, ok := pathUUID(w, r, "source_id")
-	if !ok {
-		return
-	}
-	var x sourceRecord
-	err := db.QueryRow(r.Context(), `SELECT s.id,s.name,s.type,s.description,s.enabled,a.key_prefix,s.last_seen_at,s.created_at FROM sources s LEFT JOIN LATERAL(SELECT key_prefix FROM api_keys WHERE source_id=s.id AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1)a ON true WHERE s.id=$1 AND s.deleted_at IS NULL`, id).Scan(&x.ID, &x.Name, &x.Type, &x.Description, &x.Enabled, &x.KeyPrefix, &x.LastSeenAt, &x.CreatedAt)
-	if errors.Is(err, pgx.ErrNoRows) {
-		writeError(w, r, 404, "not_found", "Source not found")
-		return
-	}
-	if err != nil {
-		writeError(w, r, 500, "internal_error", "Unable to load source")
-		return
-	}
-	writeJSON(w, 200, map[string]any{"data": x})
-}
-func updateSource(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
-	id, ok := pathUUID(w, r, "source_id")
-	if !ok {
-		return
-	}
-	var req struct {
-		Name        *string `json:"name,omitempty"`
-		Description *string `json:"description,omitempty"`
-		Enabled     *bool   `json:"enabled,omitempty"`
-	}
-	if decodeJSON(r, &req) != nil || (req.Name == nil && req.Description == nil && req.Enabled == nil) {
-		writeError(w, r, 400, "invalid_request", "At least one field is required")
-		return
-	}
-	if req.Name != nil && (strings.TrimSpace(*req.Name) == "" || len(*req.Name) > 100) || req.Description != nil && len(*req.Description) > 500 {
-		writeError(w, r, 422, "validation_failed", "Invalid source fields")
-		return
-	}
-	tx, err := db.Begin(r.Context())
-	if err != nil {
-		writeError(w, r, 500, "internal_error", "Unable to update source")
-		return
-	}
-	defer func() { _ = tx.Rollback(r.Context()) }()
-	var updated sourceRecord
-	err = tx.QueryRow(r.Context(), `UPDATE sources SET name=COALESCE($2,name),description=COALESCE($3,description),enabled=COALESCE($4,enabled),updated_at=now() WHERE id=$1 AND deleted_at IS NULL RETURNING id,name,type,description,enabled,last_seen_at,created_at`, id, req.Name, req.Description, req.Enabled).Scan(&updated.ID, &updated.Name, &updated.Type, &updated.Description, &updated.Enabled, &updated.LastSeenAt, &updated.CreatedAt)
-	if errors.Is(err, pgx.ErrNoRows) {
-		writeError(w, r, 404, "not_found", "Source not found")
-		return
-	}
-	if err != nil {
-		writeError(w, r, 500, "internal_error", "Unable to update source")
-		return
-	}
-	if err := insertManagementEvent(r, tx, "source.updated", "source", id, map[string]any{"id": id, "name": updated.Name, "type": updated.Type, "enabled": updated.Enabled}); err != nil {
-		writeError(w, r, 500, "internal_error", "Unable to record source event")
-		return
-	}
-	if err := tx.Commit(r.Context()); err != nil {
-		writeError(w, r, 500, "internal_error", "Unable to update source")
-		return
-	}
-	getSource(db, w, r)
-}
-func deleteSource(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
-	id, ok := pathUUID(w, r, "source_id")
-	if !ok {
-		return
-	}
-	tx, err := db.Begin(r.Context())
-	if err != nil {
-		writeError(w, r, 500, "internal_error", "Unable to disable source")
-		return
-	}
-	defer func() { _ = tx.Rollback(r.Context()) }()
-	tag, err := tx.Exec(r.Context(), `UPDATE sources SET enabled=false,deleted_at=now(),updated_at=now() WHERE id=$1 AND deleted_at IS NULL`, id)
-	if err != nil {
-		writeError(w, r, 500, "internal_error", "Unable to disable source")
-		return
-	}
-	if tag.RowsAffected() == 0 {
-		writeError(w, r, 404, "not_found", "Source not found")
-		return
-	}
-	if _, err := tx.Exec(r.Context(), `UPDATE api_keys SET revoked_at=now() WHERE source_id=$1 AND revoked_at IS NULL`, id); err != nil {
-		writeError(w, r, 500, "internal_error", "Unable to revoke source keys")
-		return
-	}
-	if err := insertManagementEvent(r, tx, "source.deleted", "source", id, map[string]any{"id": id}); err != nil {
-		writeError(w, r, 500, "internal_error", "Unable to record source event")
-		return
-	}
-	if err := tx.Commit(r.Context()); err != nil {
-		writeError(w, r, 500, "internal_error", "Unable to disable source")
-		return
-	}
-	w.WriteHeader(204)
-}
-func rotateSourceKey(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
-	id, ok := pathUUID(w, r, "source_id")
-	if !ok {
-		return
-	}
-	token, err := newSecret("psk_")
-	if err != nil {
-		writeError(w, r, 500, "internal_error", "Unable to rotate source key")
-		return
-	}
-	hash := sha256.Sum256([]byte(token))
-	prefix := token[:min(len(token), 12)]
-	tx, err := db.Begin(r.Context())
-	if err != nil {
-		writeError(w, r, 500, "internal_error", "Unable to rotate source key")
-		return
-	}
-	defer func() { _ = tx.Rollback(r.Context()) }()
-	tag, err := tx.Exec(r.Context(), `UPDATE api_keys SET revoked_at=now() WHERE source_id=$1 AND revoked_at IS NULL`, id)
-	if err != nil || tag.RowsAffected() == 0 {
-		writeError(w, r, 404, "not_found", "Source not found")
-		return
-	}
-	_, err = tx.Exec(r.Context(), `INSERT INTO api_keys(source_id,key_hash,key_prefix) SELECT id,$2,$3 FROM sources WHERE id=$1 AND enabled AND deleted_at IS NULL`, id, hash[:], prefix)
-	if err != nil {
-		writeError(w, r, 404, "not_found", "Source not found")
-		return
-	}
-	if err := tx.Commit(r.Context()); err != nil {
-		writeError(w, r, 500, "internal_error", "Unable to rotate source key")
-		return
-	}
-	writeJSON(w, 200, map[string]any{"data": map[string]string{"api_key": token, "key_prefix": prefix}})
+
+func scanChannel(row pgx.Row) (channelRecord, error) {
+	var x channelRecord
+	err := row.Scan(&x.ID, &x.Slug, &x.Name, &x.Description, &x.PushEnabled, &x.PushScope, &x.CreatedAt, &x.TokenCount, &x.DestinationCount, &x.PushDeviceIDs)
+	return x, err
 }
 
 func listChannels(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
-	rows, err := db.Query(r.Context(), `SELECT id,slug,name,description,created_at FROM channels ORDER BY slug`)
+	rows, err := db.Query(r.Context(), channelSelect+` ORDER BY c.slug`)
 	if err != nil {
 		writeError(w, r, 500, "internal_error", "Unable to list channels")
 		return
@@ -274,48 +107,182 @@ func listChannels(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 	items := []channelRecord{}
 	for rows.Next() {
-		var x channelRecord
-		if err := rows.Scan(&x.ID, &x.Slug, &x.Name, &x.Description, &x.CreatedAt); err != nil {
+		x, err := scanChannel(rows)
+		if err != nil {
 			writeError(w, r, 500, "internal_error", "Unable to list channels")
 			return
 		}
 		items = append(items, x)
 	}
+	if rows.Err() != nil {
+		writeError(w, r, 500, "internal_error", "Unable to list channels")
+		return
+	}
 	writeJSON(w, 200, map[string]any{"data": items})
 }
-func createChannel(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Slug        string  `json:"slug"`
-		Name        string  `json:"name"`
-		Description *string `json:"description,omitempty"`
+
+func getChannel(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
+	id, ok := pathUUID(w, r, "channel_id")
+	if !ok {
+		return
 	}
-	if decodeJSON(r, &req) != nil || !validSlug(req.Slug) || strings.TrimSpace(req.Name) == "" || len(req.Name) > 100 {
+	x, err := loadChannel(r.Context(), db, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeError(w, r, 404, "not_found", "Channel not found")
+		return
+	}
+	if err != nil {
+		writeError(w, r, 500, "internal_error", "Unable to load channel")
+		return
+	}
+	destinations, err := listChannelDestinationRecords(r.Context(), db, id)
+	if err != nil {
+		writeError(w, r, 500, "internal_error", "Unable to load destinations")
+		return
+	}
+	writeJSON(w, 200, map[string]any{"data": map[string]any{"channel": x, "destinations": destinations}})
+}
+
+func loadChannel(ctx context.Context, q channelQuerier, id uuid.UUID) (channelRecord, error) {
+	return scanChannel(q.QueryRow(ctx, channelSelect+` WHERE c.id=$1`, id))
+}
+
+func createChannel(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
+	var req createChannelRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, r, 400, "invalid_request", "Invalid request body: "+err.Error())
+		return
+	}
+	req.Name = strings.TrimSpace(req.Name)
+	if !validSlug(req.Slug) || req.Name == "" || len(req.Name) > 100 || (req.Description != nil && len(*req.Description) > 500) {
 		writeError(w, r, 422, "validation_failed", "Invalid channel fields")
 		return
 	}
-	var x channelRecord
-	err := db.QueryRow(r.Context(), `INSERT INTO channels(slug,name,description) VALUES($1,$2,$3) RETURNING id,slug,name,description,created_at`, req.Slug, req.Name, req.Description).Scan(&x.ID, &x.Slug, &x.Name, &x.Description, &x.CreatedAt)
+	pushEnabled := true
+	if req.PushEnabled != nil {
+		pushEnabled = *req.PushEnabled
+	}
+	scope := strings.ToLower(strings.TrimSpace(req.PushScope))
+	if scope == "" {
+		scope = "all"
+	}
+	if scope != "all" && scope != "selected" {
+		writeError(w, r, 422, "validation_failed", "push_scope must be all or selected")
+		return
+	}
+	for _, input := range req.Destinations {
+		if _, err := normalizeDestinationInput(input); err != nil {
+			writeError(w, r, 422, "validation_failed", err.Error())
+			return
+		}
+	}
+
+	tx, err := db.Begin(r.Context())
+	if err != nil {
+		writeError(w, r, 500, "internal_error", "Unable to create channel")
+		return
+	}
+	defer func() { _ = tx.Rollback(r.Context()) }()
+
+	var id uuid.UUID
+	err = tx.QueryRow(r.Context(),
+		`INSERT INTO channels(slug,name,description,push_enabled,push_scope) VALUES($1,$2,$3,$4,$5) RETURNING id`,
+		req.Slug, req.Name, req.Description, pushEnabled, scope).Scan(&id)
 	if err != nil {
 		writeError(w, r, 409, "conflict", "Channel slug already exists")
 		return
 	}
-	writeJSON(w, 201, map[string]any{"data": x})
+	if scope == "selected" {
+		if err := replaceChannelPushDevices(r.Context(), tx, id, req.PushDeviceIDs); err != nil {
+			writeError(w, r, 422, "validation_failed", err.Error())
+			return
+		}
+	}
+	for _, input := range req.Destinations {
+		if _, err := insertDestination(r.Context(), tx, id, input); err != nil {
+			writeError(w, r, 422, "validation_failed", err.Error())
+			return
+		}
+	}
+	var issued *createdChannelToken
+	if req.IssueToken != nil {
+		label := strings.TrimSpace(req.IssueToken.Label)
+		if label == "" {
+			label = req.Name + " sender"
+		}
+		if len(label) > 100 {
+			label = label[:100]
+		}
+		issued, err = issueChannelToken(r.Context(), tx, id, label)
+		if err != nil {
+			writeError(w, r, 500, "internal_error", "Unable to issue channel token")
+			return
+		}
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		writeError(w, r, 500, "internal_error", "Unable to create channel")
+		return
+	}
+
+	channel, err := loadChannel(r.Context(), db, id)
+	if err != nil {
+		writeError(w, r, 500, "internal_error", "Unable to load channel")
+		return
+	}
+	destinations, _ := listChannelDestinationRecords(r.Context(), db, id)
+	data := map[string]any{"channel": channel, "destinations": destinations}
+	if issued != nil {
+		data["token"] = issued
+	}
+	writeJSON(w, 201, map[string]any{"data": data})
 }
+
 func updateChannel(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 	id, ok := pathUUID(w, r, "channel_id")
 	if !ok {
 		return
 	}
-	var req struct {
-		Name        *string `json:"name,omitempty"`
-		Description *string `json:"description,omitempty"`
+	var req updateChannelRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, r, 400, "invalid_request", "Invalid request body: "+err.Error())
+		return
 	}
-	if decodeJSON(r, &req) != nil || (req.Name == nil && req.Description == nil) {
+	if req.Name == nil && req.Description == nil && req.PushEnabled == nil && req.PushScope == nil && req.PushDeviceIDs == nil {
 		writeError(w, r, 400, "invalid_request", "At least one field is required")
 		return
 	}
-	var x channelRecord
-	err := db.QueryRow(r.Context(), `UPDATE channels SET name=COALESCE($2,name),description=COALESCE($3,description),updated_at=now() WHERE id=$1 RETURNING id,slug,name,description,created_at`, id, req.Name, req.Description).Scan(&x.ID, &x.Slug, &x.Name, &x.Description, &x.CreatedAt)
+	if req.Name != nil {
+		trimmed := strings.TrimSpace(*req.Name)
+		if trimmed == "" || len(trimmed) > 100 {
+			writeError(w, r, 422, "validation_failed", "Name must be between 1 and 100 characters")
+			return
+		}
+		*req.Name = trimmed
+	}
+	if req.Description != nil && len(*req.Description) > 500 {
+		writeError(w, r, 422, "validation_failed", "Description must not exceed 500 characters")
+		return
+	}
+	if req.PushScope != nil {
+		scope := strings.ToLower(strings.TrimSpace(*req.PushScope))
+		if scope != "all" && scope != "selected" {
+			writeError(w, r, 422, "validation_failed", "push_scope must be all or selected")
+			return
+		}
+		*req.PushScope = scope
+	}
+
+	tx, err := db.Begin(r.Context())
+	if err != nil {
+		writeError(w, r, 500, "internal_error", "Unable to update channel")
+		return
+	}
+	defer func() { _ = tx.Rollback(r.Context()) }()
+
+	var currentScope string
+	err = tx.QueryRow(r.Context(),
+		`UPDATE channels SET name=COALESCE($2,name),description=COALESCE($3,description),push_enabled=COALESCE($4,push_enabled),push_scope=COALESCE($5,push_scope),updated_at=now() WHERE id=$1 RETURNING push_scope`,
+		id, req.Name, req.Description, req.PushEnabled, req.PushScope).Scan(&currentScope)
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, r, 404, "not_found", "Channel not found")
 		return
@@ -324,8 +291,52 @@ func updateChannel(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, 500, "internal_error", "Unable to update channel")
 		return
 	}
-	writeJSON(w, 200, map[string]any{"data": x})
+	if req.PushScope != nil && *req.PushScope == "all" {
+		if _, err := tx.Exec(r.Context(), `DELETE FROM channel_push_devices WHERE channel_id=$1`, id); err != nil {
+			writeError(w, r, 500, "internal_error", "Unable to update push devices")
+			return
+		}
+	}
+	if currentScope == "selected" && req.PushDeviceIDs != nil {
+		if err := replaceChannelPushDevices(r.Context(), tx, id, *req.PushDeviceIDs); err != nil {
+			writeError(w, r, 422, "validation_failed", err.Error())
+			return
+		}
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		writeError(w, r, 500, "internal_error", "Unable to update channel")
+		return
+	}
+	getChannel(db, w, r)
 }
+
+func replaceChannelPushDevices(ctx context.Context, tx pgx.Tx, channelID uuid.UUID, raw []string) error {
+	if _, err := tx.Exec(ctx, `DELETE FROM channel_push_devices WHERE channel_id=$1`, channelID); err != nil {
+		return err
+	}
+	seen := map[uuid.UUID]bool{}
+	for _, value := range raw {
+		deviceID, err := uuid.Parse(strings.TrimSpace(value))
+		if err != nil {
+			return errors.New("push_device_ids must contain UUIDs")
+		}
+		if seen[deviceID] {
+			continue
+		}
+		seen[deviceID] = true
+		tag, err := tx.Exec(ctx,
+			`INSERT INTO channel_push_devices(channel_id,device_id) SELECT $1,id FROM devices WHERE id=$2 AND enabled AND revoked_at IS NULL`,
+			channelID, deviceID)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return errors.New("push_device_ids contains an unknown or revoked device")
+		}
+	}
+	return nil
+}
+
 func deleteChannel(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 	id, ok := pathUUID(w, r, "channel_id")
 	if !ok {
@@ -362,12 +373,10 @@ func deleteChannel(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(204)
 }
 
-
 func getSettings(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 	var theme, channel string
-	var enabled bool
 	var quiet []byte
-	err := db.QueryRow(r.Context(), `SELECT s.theme,c.slug,s.push_enabled,s.quiet_hours FROM user_settings s JOIN channels c ON c.id=s.default_channel_id WHERE singleton=true`).Scan(&theme, &channel, &enabled, &quiet)
+	err := db.QueryRow(r.Context(), `SELECT s.theme,c.slug,s.quiet_hours FROM user_settings s JOIN channels c ON c.id=s.default_channel_id WHERE singleton=true`).Scan(&theme, &channel, &quiet)
 	if err != nil {
 		writeError(w, r, 500, "internal_error", "Unable to load settings")
 		return
@@ -376,8 +385,9 @@ func getSettings(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 	if quiet != nil {
 		_ = json.Unmarshal(quiet, &quietValue)
 	}
-	writeJSON(w, 200, map[string]any{"data": map[string]any{"theme": theme, "default_channel": channel, "push_enabled": enabled, "quiet_hours": quietValue}})
+	writeJSON(w, 200, map[string]any{"data": map[string]any{"theme": theme, "default_channel": channel, "quiet_hours": quietValue}})
 }
+
 func updateSettings(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 	var req map[string]json.RawMessage
 	if decodeJSON(r, &req) != nil || len(req) == 0 {
@@ -385,7 +395,6 @@ func updateSettings(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var theme, channel *string
-	var push *bool
 	var quiet any
 	for key, value := range req {
 		switch key {
@@ -403,13 +412,6 @@ func updateSettings(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			channel = &v
-		case "push_enabled":
-			var v bool
-			if json.Unmarshal(value, &v) != nil {
-				writeError(w, r, 422, "validation_failed", "Invalid push_enabled")
-				return
-			}
-			push = &v
 		case "quiet_hours":
 			if string(value) != "null" {
 				var v map[string]json.RawMessage
@@ -492,7 +494,7 @@ func updateSettings(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	_, err = tx.Exec(r.Context(), `UPDATE user_settings SET theme=COALESCE($1,theme),push_enabled=COALESCE($2,push_enabled),updated_at=now() WHERE singleton=true`, theme, push)
+	_, err = tx.Exec(r.Context(), `UPDATE user_settings SET theme=COALESCE($1,theme),updated_at=now() WHERE singleton=true`, theme)
 	if err != nil {
 		writeError(w, r, 500, "internal_error", "Unable to update settings")
 		return

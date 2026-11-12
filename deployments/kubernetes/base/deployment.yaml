@@ -29,11 +29,14 @@ spec:
                 secretKeyRef:
                   name: pulse
                   key: database-url
+            # Development-only fallback. Production deployments use OIDC;
+            # see fly97.yaml for the full PULSE_OIDC_* environment.
             - name: PULSE_SESSION_TOKEN
               valueFrom:
                 secretKeyRef:
                   name: pulse
                   key: session-token
+                  optional: true
             - name: PULSE_DATA_ENCRYPTION_KEY
               valueFrom:
                 secretKeyRef:

@@ -1,12 +1,14 @@
 openapi: 3.1.0
 info:
   title: Pulse Personal Notification Hub API
-  version: 0.3.0
+  version: 2.0.0
   summary: Single-user personal notification hub API
   description: |
     Pulse is a single-user notification hub. Message state is global across all
-    registered devices. Source API keys are used only by message-producing
-    integrations; dashboard and device management use the browser session.
+    registered devices. Each channel owns its sender tokens, delivery
+    destinations (Bark/ntfy/Webhook) and Web Push device scope; dashboard and
+    device management use the browser session. Sender tokens imply the channel:
+    message ingestion never chooses a channel per request.
 
     v1.2 amendments (see AMENDMENTS-v1.2.md for rationale; where v1.1 and v1.2
     disagree, v1.2 wins):
@@ -37,7 +39,7 @@ x-realtime:
 # transport failure classification (never returned by the server).
 x-error-codes:
   auth:
-    - unauthorized             # 401: no/invalid session or source key
+    - unauthorized             # 401: no/invalid session or channel token
   csrf:
     - csrf_failed              # 400: missing/mismatching X-CSRF-Token or bad Origin
   generic:
@@ -52,7 +54,6 @@ x-error-codes:
     - invalid_query            # 400: malformed query parameter
     - invalid_filter           # 400: unknown filter value
     - invalid_sequence         # 400: sequence not an integer / negative
-    - invalid_source_id        # 400: source_id not a UUID
     - invalid_starred          # 400: starred not a boolean
     - invalid_idempotency_key  # 400: missing/malformed Idempotency-Key
     - invalid_priority         # 400: priority outside the enum
@@ -62,13 +63,13 @@ x-error-codes:
     - invalid_cursor           # 400: malformed cursor
     - invalid_status           # 422: status value outside the enum
     - invalid_transition       # 409: illegal message status transition
-    - invalid_channel          # 422: unknown target channel
     - idempotency_conflict     # 409: same Idempotency-Key, different payload
-  sources:
-    - conflict                 # 409: generic source conflict
   channels:
     - conflict                 # 409: duplicate channel slug
+    - channel_conflict         # 409: body channel differs from the token's channel
     - channel_in_use           # 409: channel still referenced by messages / is default
+    - invalid_destination_type # 422: destination type not bark/ntfy/webhook
+    - invalid_destination_config # 422: destination config missing required fields
   events:
     - cursor_expired           # 410: replay cursor older than retention
   push:
@@ -80,7 +81,6 @@ tags:
   - name: Session
   - name: Stats
   - name: Messages
-  - name: Sources
   - name: Channels
   - name: Devices
   - name: Push
@@ -175,9 +175,6 @@ paths:
         - name: channel
           in: query
           schema: {type: string, minLength: 1, maxLength: 64}
-        - name: source_id
-          in: query
-          schema: {$ref: '#/components/schemas/UUID'}
         - name: starred
           in: query
           schema: {type: boolean}
@@ -211,17 +208,20 @@ paths:
       operationId: createMessage
       summary: Create a message from an integration
       description: |
-        Requires a Source API key, not a dashboard session. The source identity
-        is derived from the key and MUST NOT be accepted from the request body.
-        Reusing an Idempotency-Key with the same request returns the original
-        result; reusing it with a different request returns 409.
+        Requires a channel token, not a dashboard session. The channel and
+        sender label are derived from the token and MUST NOT be accepted from
+        the request body. `channel` remains accepted for one compatibility
+        window only when it equals the token's channel slug (409
+        `channel_conflict` otherwise). Reusing an Idempotency-Key with the same
+        request returns the original result; reusing it with a different
+        request returns 409.
       security:
-        - SourceApiKey: []
+        - ChannelToken: []
       parameters:
         - name: Idempotency-Key
           in: header
           required: true
-          description: Client-generated key, scoped to the authenticated source
+          description: Client-generated key, scoped to the authenticated channel token
           schema: {type: string, minLength: 8, maxLength: 128}
       requestBody:
         required: true
@@ -256,7 +256,6 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '409': {$ref: '#/components/responses/Conflict'}
         '422': {$ref: '#/components/responses/Unprocessable'}
-        '429': {$ref: '#/components/responses/RateLimited'}
   /api/v1/messages/{message_id}:
     parameters:
       - name: message_id
@@ -319,130 +318,6 @@ paths:
         '204': {description: Message soft-deleted}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '404': {$ref: '#/components/responses/NotFound'}
-  /api/v1/sources:
-    get:
-      tags: [Sources]
-      operationId: listSources
-      summary: List message sources
-      responses:
-        '200':
-          description: Sources
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - {$ref: '#/components/schemas/DataResponse'}
-                  - type: object
-                    properties:
-                      data:
-                        type: array
-                        items: {$ref: '#/components/schemas/Source'}
-        '401': {$ref: '#/components/responses/Unauthorized'}
-    post:
-      tags: [Sources]
-      operationId: createSource
-      summary: Create a source and issue its API key
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: '#/components/schemas/CreateSourceRequest'}
-      responses:
-        '201':
-          description: Source created. The plaintext API key is returned only once.
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - {$ref: '#/components/schemas/DataResponse'}
-                  - type: object
-                    properties:
-                      data: {$ref: '#/components/schemas/CreatedSource'}
-        '401': {$ref: '#/components/responses/Unauthorized'}
-        '409': {$ref: '#/components/responses/Conflict'}
-        '422': {$ref: '#/components/responses/Unprocessable'}
-  /api/v1/sources/{source_id}:
-    parameters:
-      - name: source_id
-        in: path
-        required: true
-        schema: {$ref: '#/components/schemas/UUID'}
-    get:
-      tags: [Sources]
-      operationId: getSource
-      summary: Get source metadata
-      responses:
-        '200':
-          description: Source
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - {$ref: '#/components/schemas/DataResponse'}
-                  - type: object
-                    properties:
-                      data: {$ref: '#/components/schemas/Source'}
-        '401': {$ref: '#/components/responses/Unauthorized'}
-        '404': {$ref: '#/components/responses/NotFound'}
-    patch:
-      tags: [Sources]
-      operationId: updateSource
-      summary: Update source metadata or enabled state
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: '#/components/schemas/UpdateSourceRequest'}
-      responses:
-        '200':
-          description: Updated source
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - {$ref: '#/components/schemas/DataResponse'}
-                  - type: object
-                    properties:
-                      data: {$ref: '#/components/schemas/Source'}
-        '401': {$ref: '#/components/responses/Unauthorized'}
-        '404': {$ref: '#/components/responses/NotFound'}
-    delete:
-      tags: [Sources]
-      operationId: deleteSource
-      summary: Disable a source
-      description: Source deletion is a soft disable; historical messages retain source metadata.
-      responses:
-        '204': {description: Source disabled}
-        '401': {$ref: '#/components/responses/Unauthorized'}
-        '404': {$ref: '#/components/responses/NotFound'}
-  /api/v1/sources/{source_id}/rotate-key:
-    post:
-      tags: [Sources]
-      operationId: rotateSourceKey
-      summary: Rotate source API key
-      parameters:
-        - name: source_id
-          in: path
-          required: true
-          schema: {$ref: '#/components/schemas/UUID'}
-      responses:
-        '200':
-          description: New plaintext key, returned only once
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - {$ref: '#/components/schemas/DataResponse'}
-                  - type: object
-                    properties:
-                      data:
-                        type: object
-                        required: [api_key, key_prefix]
-                        properties:
-                          api_key: {type: string}
-                          key_prefix: {type: string}
-        '401': {$ref: '#/components/responses/Unauthorized'}
-        '404': {$ref: '#/components/responses/NotFound'}
   /api/v1/channels:
     get:
       tags: [Channels]
@@ -473,7 +348,7 @@ paths:
             schema: {$ref: '#/components/schemas/CreateChannelRequest'}
       responses:
         '201':
-          description: Channel created
+          description: Channel created with its destinations and optional sender token
           content:
             application/json:
               schema:
@@ -481,7 +356,7 @@ paths:
                   - {$ref: '#/components/schemas/DataResponse'}
                   - type: object
                     properties:
-                      data: {$ref: '#/components/schemas/Channel'}
+                      data: {$ref: '#/components/schemas/ChannelDetail'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '409': {$ref: '#/components/responses/Conflict'}
   /api/v1/channels/{channel_id}:
@@ -490,6 +365,23 @@ paths:
         in: path
         required: true
         schema: {$ref: '#/components/schemas/UUID'}
+    get:
+      tags: [Channels]
+      operationId: getChannel
+      summary: Get a channel with its destinations
+      responses:
+        '200':
+          description: Channel detail
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/DataResponse'}
+                  - type: object
+                    properties:
+                      data: {$ref: '#/components/schemas/ChannelDetail'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
     patch:
       tags: [Channels]
       operationId: updateChannel
@@ -522,6 +414,212 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
+  /api/v1/channels/{channel_id}/tokens:
+    parameters:
+      - name: channel_id
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/UUID'}
+    get:
+      tags: [Channels]
+      operationId: listChannelTokens
+      summary: List sender tokens for a channel
+      responses:
+        '200':
+          description: Channel tokens
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/DataResponse'}
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: {$ref: '#/components/schemas/ChannelToken'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+    post:
+      tags: [Channels]
+      operationId: createChannelToken
+      summary: Issue a sender token
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateChannelTokenRequest'}
+      responses:
+        '201':
+          description: Token issued. The plaintext key is returned only once.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/DataResponse'}
+                  - type: object
+                    properties:
+                      data: {$ref: '#/components/schemas/CreatedChannelToken'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+  /api/v1/channels/{channel_id}/tokens/{token_id}:
+    parameters:
+      - name: channel_id
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/UUID'}
+      - name: token_id
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/UUID'}
+    delete:
+      tags: [Channels]
+      operationId: revokeChannelToken
+      summary: Revoke a sender token
+      responses:
+        '204': {description: Token revoked}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/channels/{channel_id}/tokens/{token_id}/rotate:
+    parameters:
+      - name: channel_id
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/UUID'}
+      - name: token_id
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/UUID'}
+    post:
+      tags: [Channels]
+      operationId: rotateChannelToken
+      summary: Rotate a sender token
+      responses:
+        '200':
+          description: New plaintext key, returned only once
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/DataResponse'}
+                  - type: object
+                    properties:
+                      data: {$ref: '#/components/schemas/CreatedChannelToken'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/channels/{channel_id}/destinations:
+    parameters:
+      - name: channel_id
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/UUID'}
+    get:
+      tags: [Channels]
+      operationId: listChannelDestinations
+      summary: List delivery destinations
+      responses:
+        '200':
+          description: Channel destinations
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/DataResponse'}
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: {$ref: '#/components/schemas/ChannelDestination'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+    post:
+      tags: [Channels]
+      operationId: createChannelDestination
+      summary: Add a delivery destination
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateChannelDestinationRequest'}
+      responses:
+        '201':
+          description: Destination created
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/DataResponse'}
+                  - type: object
+                    properties:
+                      data: {$ref: '#/components/schemas/ChannelDestination'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+  /api/v1/channels/{channel_id}/destinations/{destination_id}:
+    parameters:
+      - name: channel_id
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/UUID'}
+      - name: destination_id
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/UUID'}
+    patch:
+      tags: [Channels]
+      operationId: updateChannelDestination
+      summary: Update a destination. Redacted config values ("***") are ignored.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/UpdateChannelDestinationRequest'}
+      responses:
+        '200':
+          description: Updated destination
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/DataResponse'
+                  - type: object
+                    properties:
+                      data: {$ref: '#/components/schemas/ChannelDestination'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+    delete:
+      tags: [Channels]
+      operationId: deleteChannelDestination
+      summary: Delete a destination
+      responses:
+        '204': {description: Destination deleted}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/channels/{channel_id}/destinations/{destination_id}/test:
+    parameters:
+      - name: channel_id
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/UUID'}
+      - name: destination_id
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/UUID'}
+    post:
+      tags: [Channels]
+      operationId: testChannelDestination
+      summary: Send a test notification through a destination
+      responses:
+        '200':
+          description: Test delivered
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/DataResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [success, message]
+                        properties:
+                          success: {type: boolean}
+                          message: {type: string}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
   /api/v1/devices:
     get:
       tags: [Devices]
@@ -583,7 +681,7 @@ paths:
     patch:
       tags: [Devices]
       operationId: updateDevice
-      summary: Update a device name, identifier, delivery type or config
+      summary: Update a device name, identifier or minimum priority
       requestBody:
         required: true
         content:
@@ -604,57 +702,6 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
-        '422': {$ref: '#/components/responses/Unprocessable'}
-  /api/v1/devices/{device_id}/subscriptions:
-    parameters:
-      - name: device_id
-        in: path
-        required: true
-        schema: {$ref: '#/components/schemas/UUID'}
-    get:
-      tags: [Devices]
-      operationId: getDeviceSubscriptions
-      summary: List channel subscriptions for a device
-      responses:
-        '200':
-          description: Device channel subscriptions
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - {$ref: '#/components/schemas/DataResponse'}
-                  - type: object
-                    properties:
-                      data:
-                        type: array
-                        items: {$ref: '#/components/schemas/DeviceChannelSubscription'}
-        '401': {$ref: '#/components/responses/Unauthorized'}
-        '404': {$ref: '#/components/responses/NotFound'}
-    put:
-      tags: [Devices]
-      operationId: updateDeviceSubscriptions
-      summary: Batch update channel subscriptions for a device
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: '#/components/schemas/UpdateDeviceSubscriptionsRequest'}
-      responses:
-        '200':
-          description: Updated channel subscriptions
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - {$ref: '#/components/schemas/DataResponse'}
-                  - type: object
-                    properties:
-                      data:
-                        type: array
-                        items: {$ref: '#/components/schemas/DeviceChannelSubscription'}
-        '400': {$ref: '#/components/responses/BadRequest'}
-        '401': {$ref: '#/components/responses/Unauthorized'}
-        '404': {$ref: '#/components/responses/NotFound'}
         '422': {$ref: '#/components/responses/Unprocessable'}
     delete:
       tags: [Devices]
@@ -896,11 +943,11 @@ components:
       in: header
       name: X-CSRF-Token
       description: v1.2 CSRF convention (double-submit). Value MUST equal the `pulse_csrf` cookie set by session establishment / GET /api/v1/session. Required on POST/PATCH/DELETE dashboard requests; mismatch → 400 `csrf_failed`.
-    SourceApiKey:
+    ChannelToken:
       type: http
       scheme: bearer
       bearerFormat: opaque
-      description: Source-scoped API key. Store only a one-way hash server-side.
+      description: Channel-scoped sender token. Store only a one-way hash server-side; it determines the channel of every message.
   parameters:
     Limit:
       name: limit
@@ -954,9 +1001,6 @@ components:
     MessageStatus:
       type: string
       enum: [unread, read, archived]
-    SourceType:
-      type: string
-      enum: [http, websocket, agent, system]
     HealthResponse:
       type: object
       required: [status]
@@ -1021,11 +1065,10 @@ components:
         critical_unread: {type: integer, minimum: 0}
     SourceSummary:
       type: object
-      required: [id, name, type]
+      required: [id, name]
       properties:
         id: {$ref: '#/components/schemas/UUID'}
         name: {type: string}
-        type: {$ref: '#/components/schemas/SourceType'}
     Message:
       type: object
       required: [id, title, source, channel, priority, status, starred, created_at]
@@ -1043,9 +1086,6 @@ components:
         created_at: {type: string, format: date-time}
         read_at: {type: [string, 'null'], format: date-time}
         archived_at: {type: [string, 'null'], format: date-time}
-        target_devices:
-          type: [array, 'null']
-          items: {type: string}
     CreateMessageRequest:
       type: object
       additionalProperties: false
@@ -1053,14 +1093,14 @@ components:
       properties:
         title: {type: string, minLength: 1, maxLength: 200}
         body: {type: string, maxLength: 20000}
-        channel: {type: string, minLength: 1, maxLength: 64, default: general}
+        channel:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: Deprecated compatibility field. When present it MUST equal the token's channel slug (409 `channel_conflict` otherwise); the token determines the channel.
         priority: {$ref: '#/components/schemas/Priority'}
         dedup_key: {type: string, maxLength: 256}
         payload: {type: object, additionalProperties: true}
-        devices:
-          type: array
-          items: {type: string}
-          description: Optional list of target device identifiers or UUIDs. If omitted, routes to all devices subscribed to the channel.
     UpdateMessageRequest:
       type: object
       minProperties: 1
@@ -1068,52 +1108,31 @@ components:
       properties:
         status: {$ref: '#/components/schemas/MessageStatus'}
         starred: {type: boolean}
-    Source:
-      type: object
-      required: [id, name, type, enabled, created_at]
-      properties:
-        id: {$ref: '#/components/schemas/UUID'}
-        name: {type: string, minLength: 1, maxLength: 100}
-        type: {$ref: '#/components/schemas/SourceType'}
-        description: {type: [string, 'null'], maxLength: 500}
-        enabled: {type: boolean}
-        key_prefix: {type: [string, 'null']}
-        last_seen_at: {type: [string, 'null'], format: date-time}
-        created_at: {type: string, format: date-time}
-    CreatedSource:
-      allOf:
-        - {$ref: '#/components/schemas/Source'}
-        - type: object
-          required: [api_key]
-          properties:
-            api_key:
-              type: string
-              description: Plaintext key shown only once; never stored in plaintext.
-    CreateSourceRequest:
-      type: object
-      additionalProperties: false
-      required: [name, type]
-      properties:
-        name: {type: string, minLength: 1, maxLength: 100}
-        type: {$ref: '#/components/schemas/SourceType'}
-        description: {type: string, maxLength: 500}
-    UpdateSourceRequest:
-      type: object
-      minProperties: 1
-      additionalProperties: false
-      properties:
-        name: {type: string, minLength: 1, maxLength: 100}
-        description: {type: string, maxLength: 500}
-        enabled: {type: boolean}
     Channel:
       type: object
-      required: [id, slug, name, created_at]
+      required: [id, slug, name, push_enabled, push_scope, push_device_ids, token_count, destination_count, created_at]
       properties:
         id: {$ref: '#/components/schemas/UUID'}
         slug: {type: string, pattern: '^[a-z0-9][a-z0-9_-]{0,63}$'}
         name: {type: string, minLength: 1, maxLength: 100}
         description: {type: [string, 'null'], maxLength: 500}
+        push_enabled: {type: boolean}
+        push_scope: {type: string, enum: [all, selected]}
+        push_device_ids:
+          type: array
+          items: {$ref: '#/components/schemas/UUID'}
+        token_count: {type: integer, minimum: 0}
+        destination_count: {type: integer, minimum: 0}
         created_at: {type: string, format: date-time}
+    ChannelDetail:
+      type: object
+      required: [channel, destinations]
+      properties:
+        channel: {$ref: '#/components/schemas/Channel'}
+        destinations:
+          type: array
+          items: {$ref: '#/components/schemas/ChannelDestination'}
+        token: {$ref: '#/components/schemas/CreatedChannelToken'}
     CreateChannelRequest:
       type: object
       additionalProperties: false
@@ -1122,6 +1141,15 @@ components:
         slug: {type: string, pattern: '^[a-z0-9][a-z0-9_-]{0,63}$'}
         name: {type: string, minLength: 1, maxLength: 100}
         description: {type: string, maxLength: 500}
+        push_enabled: {type: boolean, default: true}
+        push_scope: {type: string, enum: [all, selected], default: all}
+        push_device_ids:
+          type: array
+          items: {$ref: '#/components/schemas/UUID'}
+        destinations:
+          type: array
+          items: {$ref: '#/components/schemas/CreateChannelDestinationRequest'}
+        issue_token: {$ref: '#/components/schemas/CreateChannelTokenRequest'}
     UpdateChannelRequest:
       type: object
       minProperties: 1
@@ -1129,9 +1157,75 @@ components:
       properties:
         name: {type: string, minLength: 1, maxLength: 100}
         description: {type: string, maxLength: 500}
+        push_enabled: {type: boolean}
+        push_scope: {type: string, enum: [all, selected]}
+        push_device_ids:
+          type: array
+          items: {$ref: '#/components/schemas/UUID'}
+    ChannelToken:
+      type: object
+      required: [id, channel_id, label, key_prefix, created_at]
+      properties:
+        id: {$ref: '#/components/schemas/UUID'}
+        channel_id: {$ref: '#/components/schemas/UUID'}
+        label: {type: string, minLength: 1, maxLength: 100}
+        key_prefix: {type: string}
+        created_at: {type: string, format: date-time}
+        last_used_at: {type: [string, 'null'], format: date-time}
+        revoked_at: {type: [string, 'null'], format: date-time}
+    CreatedChannelToken:
+      allOf:
+        - {$ref: '#/components/schemas/ChannelToken'}
+        - type: object
+          required: [key]
+          properties:
+            key:
+              type: string
+              description: Plaintext sender token shown only once; never stored in plaintext.
+    CreateChannelTokenRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        label: {type: string, minLength: 1, maxLength: 100}
+    ChannelDestination:
+      type: object
+      required: [id, channel_id, name, type, enabled, config, min_priority, created_at, updated_at]
+      properties:
+        id: {$ref: '#/components/schemas/UUID'}
+        channel_id: {$ref: '#/components/schemas/UUID'}
+        name: {type: string, minLength: 1, maxLength: 100}
+        type: {type: string, enum: [bark, ntfy, webhook]}
+        enabled: {type: boolean}
+        config:
+          type: object
+          additionalProperties: true
+          description: Non-secret fields plus redacted secret fields ("***"). Secrets are write-only and never returned in plaintext.
+        min_priority: {$ref: '#/components/schemas/Priority'}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+    CreateChannelDestinationRequest:
+      type: object
+      additionalProperties: false
+      required: [type]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 100}
+        type: {type: string, enum: [bark, ntfy, webhook]}
+        enabled: {type: boolean, default: true}
+        config: {type: object, additionalProperties: true}
+        min_priority: {$ref: '#/components/schemas/Priority'}
+    UpdateChannelDestinationRequest:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        name: {type: string, minLength: 1, maxLength: 100}
+        type: {type: string, enum: [bark, ntfy, webhook]}
+        enabled: {type: boolean}
+        config: {type: object, additionalProperties: true}
+        min_priority: {$ref: '#/components/schemas/Priority'}
     Device:
       type: object
-      required: [id, installation_id, name, identifier, platform, enabled, last_seen_at, created_at]
+      required: [id, installation_id, name, identifier, platform, enabled, min_priority, last_seen_at, created_at]
       properties:
         id: {$ref: '#/components/schemas/UUID'}
         installation_id: {type: string, maxLength: 128}
@@ -1140,8 +1234,7 @@ components:
         platform: {type: string, enum: [web, ios_pwa, android_pwa, desktop_pwa, unknown]}
         user_agent: {type: [string, 'null'], maxLength: 500}
         enabled: {type: boolean}
-        delivery_type: {type: string, enum: [webpush, bark, webhook, all]}
-        delivery_config: {type: object, additionalProperties: true}
+        min_priority: {$ref: '#/components/schemas/Priority'}
         last_seen_at: {type: [string, 'null'], format: date-time}
         created_at: {type: string, format: date-time}
     UpdateDeviceRequest:
@@ -1151,30 +1244,7 @@ components:
       properties:
         name: {type: string, minLength: 1, maxLength: 100}
         identifier: {type: string, minLength: 1, maxLength: 64, pattern: '^[a-z0-9][a-z0-9_-]{0,63}$'}
-        delivery_type: {type: string, enum: [webpush, bark, webhook, all]}
-        delivery_config: {type: object, additionalProperties: true}
-    DeviceChannelSubscription:
-      type: object
-      required: [channel_id, channel_slug, channel_name, enabled, min_priority]
-      properties:
-        channel_id: {$ref: '#/components/schemas/UUID'}
-        channel_slug: {type: string}
-        channel_name: {type: string}
-        enabled: {type: boolean}
         min_priority: {$ref: '#/components/schemas/Priority'}
-    UpdateDeviceSubscriptionsRequest:
-      type: object
-      required: [subscriptions]
-      properties:
-        subscriptions:
-          type: array
-          items:
-            type: object
-            required: [channel_slug, enabled]
-            properties:
-              channel_slug: {type: string}
-              enabled: {type: boolean}
-              min_priority: {$ref: '#/components/schemas/Priority'}
     RegisterDeviceRequest:
       type: object
       additionalProperties: false

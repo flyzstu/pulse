@@ -41,7 +41,7 @@ func NewRouter(version string, db *pgxpool.Pool, vapidPublicKey, vapidPrivateKey
 	router.Handle("/metrics", promhttp.HandlerFor(registry, promhttp.HandlerOpts{}))
 
 	router.Route("/api/v1", func(api chi.Router) {
-		api.Post("/messages", sourceAuth(db, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		api.Post("/messages", channelAuth(db, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			createMessage(db, w, r)
 		})).ServeHTTP)
 		api.Get("/ws", func(w http.ResponseWriter, r *http.Request) { websocketEndpoint(db, allowedOrigins, w, r) })

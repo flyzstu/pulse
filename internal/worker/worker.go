@@ -18,6 +18,8 @@ import (
 	"github.com/pulse/pulse-server/internal/security"
 )
 
+const maxDeliveryAttempts = 10
+
 type Worker struct {
 	db                *pgxpool.Pool
 	logger            *slog.Logger
@@ -30,22 +32,21 @@ type Worker struct {
 }
 
 type delivery struct {
-	ID             uuid.UUID
-	MessageID      *uuid.UUID
-	SubscriptionID *uuid.UUID
-	TargetID       *uuid.UUID
-	DeviceID       *uuid.UUID
-	TargetType     *string
-	TargetConfig   []byte
-	Endpoint       string
-	P256DH         string
-	Auth           string
-	Title          string
-	Body           *string
-	Priority       string
-	ChannelSlug    string
-	MessagePayload map[string]any
-	Payload        []byte
+	ID                uuid.UUID
+	MessageID         *uuid.UUID
+	SubscriptionID    *uuid.UUID
+	DestinationID     *uuid.UUID
+	Endpoint          string
+	P256DH            string
+	Auth              string
+	DestinationType   string
+	DestinationConfig []byte
+	Title             string
+	Body              *string
+	Priority          string
+	ChannelSlug       string
+	MessagePayload    map[string]any
+	Payload           []byte
 }
 
 type pushMessage struct {
@@ -112,8 +113,6 @@ func (w *Worker) SetPushSender(fn func(ctx context.Context, endpoint, p256dh, au
 	w.pushSender = fn
 }
 
-
-
 func (w *Worker) processOutbox(ctx context.Context) error {
 	tx, err := w.db.Begin(ctx)
 	if err != nil {
@@ -165,59 +164,52 @@ func (w *Worker) processDeliveries(ctx context.Context) error {
 			bodyStr = *item.Body
 		}
 
-		if item.SubscriptionID != nil {
+		switch {
+		case item.SubscriptionID != nil:
 			if w.vapidPublic == "" || w.vapidPrivate == "" {
 				resultErr = errors.New("VAPID keys are not configured")
-			} else {
-				p256dh, decryptErr := security.Decrypt(w.dataEncryptionKey, item.P256DH)
-				if decryptErr != nil {
-					resultErr = errors.New("unable to decrypt push subscription")
-				} else {
-					auth, decryptErr := security.Decrypt(w.dataEncryptionKey, item.Auth)
-					if decryptErr != nil {
-						resultErr = errors.New("unable to decrypt push subscription")
-					} else {
-						sendFn := w.pushSender
-						if sendFn == nil {
-							sendFn = push.Send
-						}
-						responseErr := sendFn(ctx, item.Endpoint, p256dh, auth, string(item.Payload), w.vapidSubject, w.vapidPublic, w.vapidPrivate)
-						resultErr = responseErr
-						if responseErr == nil {
-							status = 201
-						}
-					}
-				}
+				break
 			}
-		} else if (item.TargetID != nil || item.DeviceID != nil) && item.TargetType != nil {
-			targetType := strings.ToLower(*item.TargetType)
-			types := strings.Split(targetType, ",")
+			p256dh, decryptErr := security.Decrypt(w.dataEncryptionKey, item.P256DH)
+			if decryptErr != nil {
+				resultErr = errors.New("unable to decrypt push subscription")
+				break
+			}
+			auth, decryptErr := security.Decrypt(w.dataEncryptionKey, item.Auth)
+			if decryptErr != nil {
+				resultErr = errors.New("unable to decrypt push subscription")
+				break
+			}
+			sendFn := w.pushSender
+			if sendFn == nil {
+				sendFn = push.Send
+			}
+			resultErr = sendFn(ctx, item.Endpoint, p256dh, auth, string(item.Payload), w.vapidSubject, w.vapidPublic, w.vapidPrivate)
+			if resultErr == nil {
+				status = 201
+			}
+		case item.DestinationID != nil:
 			clickURL := ""
 			if item.MessageID != nil {
 				clickURL = "https://pulse.fly97.fun:8443/inbox/" + item.MessageID.String()
 			}
-
-			var errs []error
-			if targetType == "bark" || hasType(types, "bark") {
-				if err := push.SendBark(ctx, item.TargetConfig, item.Title, bodyStr, item.Priority, item.ChannelSlug, clickURL, item.MessagePayload); err != nil {
-					errs = append(errs, fmt.Errorf("bark: %w", err))
-				}
+			switch item.DestinationType {
+			case "bark":
+				resultErr = push.SendBark(ctx, item.DestinationConfig, item.Title, bodyStr, item.Priority, item.ChannelSlug, clickURL, item.MessagePayload)
+			case "ntfy":
+				resultErr = push.SendNtfy(ctx, item.DestinationConfig, item.Title, bodyStr, item.Priority, item.ChannelSlug, clickURL, item.MessagePayload)
+			case "webhook":
+				resultErr = push.SendWebhook(ctx, item.DestinationConfig, item.Title, bodyStr, item.Priority, item.ChannelSlug, item.MessagePayload)
+			default:
+				resultErr = fmt.Errorf("unsupported destination type %q", item.DestinationType)
 			}
-			if targetType == "ntfy" || hasType(types, "ntfy") {
-				if err := push.SendNtfy(ctx, item.TargetConfig, item.Title, bodyStr, item.Priority, item.ChannelSlug, clickURL, item.MessagePayload); err != nil {
-					errs = append(errs, fmt.Errorf("ntfy: %w", err))
-				}
-			}
-			if targetType == "webhook" || hasType(types, "webhook") {
-				if err := push.SendWebhook(ctx, item.TargetConfig, item.Title, bodyStr, item.Priority, item.ChannelSlug, item.MessagePayload); err != nil {
-					errs = append(errs, fmt.Errorf("webhook: %w", err))
-				}
-			}
-			resultErr = errors.Join(errs...)
 			if resultErr == nil {
 				status = 200
 			}
+		default:
+			resultErr = errors.New("delivery attempt has no subscription or destination")
 		}
+
 		if resultErr == nil {
 			if err := w.recordDeliveryState(ctx, item, "sent", nil, nil, &status); err != nil {
 				return err
@@ -234,8 +226,14 @@ func (w *Worker) processDeliveries(ctx context.Context) error {
 		if err := w.db.QueryRow(ctx, `SELECT attempt_number FROM delivery_attempts WHERE id=$1`, item.ID).Scan(&attempts); err != nil {
 			return err
 		}
+		if attempts+1 >= maxDeliveryAttempts {
+			if err := w.recordDeliveryState(ctx, item, "failed", resultErr, nil, nil); err != nil {
+				return err
+			}
+			continue
+		}
 		delay := retryDelay(attempts)
-		if err := w.recordDeliveryState(ctx, item, "failed", resultErr, &delay, nil); err != nil {
+		if err := w.recordDeliveryState(ctx, item, "failed_retry", resultErr, &delay, nil); err != nil {
 			return err
 		}
 	}
@@ -252,20 +250,27 @@ func (w *Worker) recordDeliveryState(ctx context.Context, item delivery, state s
 	if cause != nil {
 		errorText = safeError(cause)
 	}
-	if state == "sent" {
+	switch state {
+	case "sent":
 		_, err = tx.Exec(ctx, `UPDATE delivery_attempts SET status='sent',attempt_number=attempt_number+1,response_status=$2,completed_at=now(),error=NULL,claimed_until=NULL WHERE id=$1`, item.ID, *responseStatus)
-	} else if state == "expired" {
+	case "expired":
 		_, err = tx.Exec(ctx, `UPDATE delivery_attempts SET status='expired',attempt_number=attempt_number+1,error=$2,completed_at=now(),claimed_until=NULL WHERE id=$1`, item.ID, errorText)
 		if err == nil && item.SubscriptionID != nil {
 			_, err = tx.Exec(ctx, `UPDATE push_subscriptions SET disabled_at=now(),updated_at=now() WHERE id=$1`, *item.SubscriptionID)
 		}
-	} else {
+	case "failed":
+		_, err = tx.Exec(ctx, `UPDATE delivery_attempts SET status='failed',attempt_number=attempt_number+1,error=$2,completed_at=now(),claimed_until=NULL WHERE id=$1`, item.ID, errorText)
+	default:
 		_, err = tx.Exec(ctx, `UPDATE delivery_attempts SET attempt_number=attempt_number+1,error=$2,next_attempt_at=now()+$3::interval,claimed_until=NULL WHERE id=$1`, item.ID, errorText, delay.String())
 	}
 	if err != nil {
 		return err
 	}
-	if _, err = outbox.Insert(ctx, tx, "delivery.updated", "delivery", item.ID, map[string]any{"id": item.ID, "message_id": item.MessageID, "status": state}); err != nil {
+	eventStatus := state
+	if state == "failed_retry" {
+		eventStatus = "failed"
+	}
+	if _, err = outbox.Insert(ctx, tx, "delivery.updated", "delivery", item.ID, map[string]any{"id": item.ID, "message_id": item.MessageID, "status": eventStatus}); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -277,20 +282,18 @@ func (w *Worker) claimDeliveries(ctx context.Context, limit int) ([]delivery, er
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	rows, err := tx.Query(ctx, `SELECT d.id, d.message_id, d.subscription_id, d.target_id, d.device_id,
+	rows, err := tx.Query(ctx, `SELECT d.id, d.message_id, d.subscription_id, d.destination_id,
 		COALESCE(p.endpoint, ''), COALESCE(p.p256dh, ''), COALESCE(p.auth, ''),
-		COALESCE(t.type, dev.delivery_type, ''), COALESCE(t.config, dev.delivery_config, '{}'::jsonb),
+		COALESCE(t.type, ''), COALESCE(t.config, '{}'::jsonb),
 		m.title, m.body, m.priority, m.payload, c.slug
 		FROM delivery_attempts d
 		JOIN messages m ON m.id=d.message_id
 		JOIN channels c ON c.id=m.channel_id
 		LEFT JOIN push_subscriptions p ON p.id=d.subscription_id
-		LEFT JOIN delivery_targets t ON t.id=d.target_id
-		LEFT JOIN devices dev ON dev.id=d.device_id
+		LEFT JOIN channel_destinations t ON t.id=d.destination_id
 		WHERE d.status='pending' AND d.next_attempt_at<=now() AND (d.claimed_until IS NULL OR d.claimed_until<now())
 		  AND (d.subscription_id IS NULL OR p.disabled_at IS NULL)
-		  AND (d.target_id IS NULL OR t.enabled)
-		  AND (d.device_id IS NULL OR dev.enabled)
+		  AND (d.destination_id IS NULL OR t.enabled)
 		  AND m.deleted_at IS NULL
 		ORDER BY d.created_at LIMIT $1 FOR UPDATE OF d SKIP LOCKED`, limit)
 	if err != nil {
@@ -301,9 +304,9 @@ func (w *Worker) claimDeliveries(ctx context.Context, limit int) ([]delivery, er
 	for rows.Next() {
 		var item delivery
 		var rawPayload []byte
-		if err := rows.Scan(&item.ID, &item.MessageID, &item.SubscriptionID, &item.TargetID, &item.DeviceID,
+		if err := rows.Scan(&item.ID, &item.MessageID, &item.SubscriptionID, &item.DestinationID,
 			&item.Endpoint, &item.P256DH, &item.Auth,
-			&item.TargetType, &item.TargetConfig,
+			&item.DestinationType, &item.DestinationConfig,
 			&item.Title, &item.Body, &item.Priority, &rawPayload, &item.ChannelSlug); err != nil {
 			return nil, err
 		}
@@ -379,13 +382,4 @@ func safeError(err error) string {
 		return message[:500]
 	}
 	return message
-}
-
-func hasType(list []string, target string) bool {
-	for _, item := range list {
-		if strings.TrimSpace(strings.ToLower(item)) == target {
-			return true
-		}
-	}
-	return false
 }

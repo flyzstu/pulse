@@ -54,3 +54,17 @@ func TestLoadConfigRejectsInvalidShutdownTimeout(t *testing.T) {
 		t.Fatal("LoadConfig() expected shutdown timeout validation error")
 	}
 }
+
+func setOIDCEnv(t *testing.T) {
+	t.Helper()
+	t.Setenv("PULSE_DATABASE_URL", "postgres://pulse:secret@localhost:5432/pulse")
+	t.Setenv("PULSE_DATA_ENCRYPTION_KEY", "01234567890123456789012345678901")
+	t.Setenv("PULSE_OIDC_ISSUER", "https://sso.example.com:8443")
+	t.Setenv("PULSE_OIDC_CLIENT_ID", "pulse")
+	t.Setenv("PULSE_OIDC_CLIENT_SECRET", "client-secret")
+	t.Setenv("PULSE_OIDC_REDIRECT_URL", "https://pulse.example.com:8443/api/v1/auth/callback")
+	t.Setenv("PULSE_OIDC_POST_LOGOUT_REDIRECT_URL", "https://pulse.example.com:8443/")
+	t.Setenv("PULSE_OIDC_SCOPES", "openid,profile,email,groups")
+	t.Setenv("PULSE_SESSION_TTL_HOURS", "2")
+	t.Setenv("PULSE_ALLOWED_USER", "alice@example.com")
+}

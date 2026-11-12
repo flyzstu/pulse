@@ -1,6 +1,9 @@
 package httpapi
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestAllowedMessageTransitions(t *testing.T) {
 	cases := []struct {
@@ -31,5 +34,38 @@ func TestValidateCreateMessage(t *testing.T) {
 	invalid = createMessageRequest{Title: "title", Priority: "urgent"}
 	if err := validateCreateMessage(&invalid); err == nil {
 		t.Fatal("unknown priority accepted")
+	}
+}
+
+func TestValidateCreateMessageBoundaries(t *testing.T) {
+	bodyMax := strings.Repeat("b", 20000)
+	bodyOver := strings.Repeat("b", 20001)
+	dedupMax := strings.Repeat("d", 256)
+	dedupOver := strings.Repeat("d", 257)
+	valid := []createMessageRequest{
+		{Title: strings.Repeat("t", 200)},
+		{Title: "t", Body: &bodyMax},
+		{Title: "t", Channel: strings.Repeat("c", 64)},
+		{Title: "t", Priority: "critical"},
+		{Title: "t", DedupKey: &dedupMax},
+	}
+	for i, req := range valid {
+		if err := validateCreateMessage(&req); err != nil {
+			t.Fatalf("valid case %d rejected: %v", i, err)
+		}
+	}
+	titleOver := strings.Repeat("t", 201)
+	channelOver := strings.Repeat("c", 65)
+	invalid := []createMessageRequest{
+		{Title: titleOver},
+		{Title: "t", Body: &bodyOver},
+		{Title: "t", Channel: channelOver},
+		{Title: "t", Priority: "urgent"},
+		{Title: "t", DedupKey: &dedupOver},
+	}
+	for i, req := range invalid {
+		if err := validateCreateMessage(&req); err == nil {
+			t.Fatalf("invalid case %d accepted", i)
+		}
 	}
 }

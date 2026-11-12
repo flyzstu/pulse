@@ -33,14 +33,12 @@ type message struct {
 	Payload    map[string]any `json:"payload"`
 	CreatedAt  time.Time      `json:"created_at"`
 	ReadAt     *time.Time     `json:"read_at"`
-	ArchivedAt    *time.Time     `json:"archived_at"`
-	TargetDevices []string       `json:"target_devices,omitempty"`
+	ArchivedAt *time.Time     `json:"archived_at"`
 }
 
 type sourceSummary struct {
 	ID   uuid.UUID `json:"id"`
 	Name string    `json:"name"`
-	Type string    `json:"type"`
 }
 
 type createMessageRequest struct {
@@ -50,7 +48,6 @@ type createMessageRequest struct {
 	Priority string         `json:"priority,omitempty"`
 	DedupKey *string        `json:"dedup_key,omitempty"`
 	Payload  map[string]any `json:"payload,omitempty"`
-	Devices  []string       `json:"devices,omitempty"`
 }
 
 type updateMessageRequest struct {
@@ -60,10 +57,6 @@ type updateMessageRequest struct {
 
 func createMessage(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 	identity, _ := r.Context().Value(authContextKey{}).(authIdentity)
-	if !identity.isSource {
-		writeError(w, r, http.StatusUnauthorized, "unauthorized", "Source API key required")
-		return
-	}
 	key := r.Header.Get("Idempotency-Key")
 	if len(key) < 8 || len(key) > 128 {
 		writeError(w, r, http.StatusBadRequest, "invalid_idempotency_key", "Idempotency-Key must be 8 to 128 characters")
@@ -78,8 +71,11 @@ func createMessage(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusUnprocessableEntity, "validation_failed", err.Error())
 		return
 	}
-	if req.Channel == "" {
-		req.Channel = "general"
+	// Compatibility window: the channel used to be a request field. It is now
+	// implied by the token; accept it only when it matches.
+	if req.Channel != "" && !strings.EqualFold(req.Channel, identity.ChannelSlug) {
+		writeError(w, r, http.StatusConflict, "channel_conflict", "Channel is determined by the token")
+		return
 	}
 	if req.Priority == "" {
 		req.Priority = "normal"
@@ -96,13 +92,13 @@ func createMessage(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer func() { _ = tx.Rollback(r.Context()) }()
-	if _, err := tx.Exec(r.Context(), `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, identity.sourceID+":"+key); err != nil {
+	if _, err := tx.Exec(r.Context(), `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, identity.TokenID.String()+":"+key); err != nil {
 		writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to create message")
 		return
 	}
 	var existingHash []byte
 	var existingSnapshot []byte
-	err = tx.QueryRow(r.Context(), `SELECT request_hash,response_snapshot FROM idempotency_records WHERE source_id=$1 AND idempotency_key=$2`, identity.sourceID, key).Scan(&existingHash, &existingSnapshot)
+	err = tx.QueryRow(r.Context(), `SELECT request_hash,response_snapshot FROM idempotency_records WHERE token_id=$1 AND idempotency_key=$2`, identity.TokenID, key).Scan(&existingHash, &existingSnapshot)
 	if err == nil {
 		if !equalBytes(existingHash, requestHash[:]) {
 			writeError(w, r, http.StatusConflict, "idempotency_conflict", "Idempotency-Key was already used with a different request")
@@ -124,51 +120,12 @@ func createMessage(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to create message")
 		return
 	}
-	var channelID uuid.UUID
-	if err := tx.QueryRow(r.Context(), `SELECT id FROM channels WHERE slug=$1`, req.Channel).Scan(&channelID); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, r, http.StatusUnprocessableEntity, "invalid_channel", "Unknown channel")
-		} else {
-			writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to create message")
-		}
-		return
-	}
-	var targetDeviceIDs []uuid.UUID
-	cleanDevices := []string{}
-	if len(req.Devices) > 0 {
-		for _, d := range req.Devices {
-			trimmed := strings.ToLower(strings.TrimSpace(d))
-			if trimmed != "" {
-				cleanDevices = append(cleanDevices, trimmed)
-			}
-		}
-		if len(cleanDevices) > 0 {
-			rows, err := tx.Query(r.Context(),
-				`SELECT id FROM devices WHERE (identifier = ANY($1) OR id::text = ANY($1)) AND revoked_at IS NULL AND enabled = true`,
-				cleanDevices)
-			if err != nil {
-				writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to query target devices")
-				return
-			}
-			defer rows.Close()
-			for rows.Next() {
-				var devID uuid.UUID
-				if err := rows.Scan(&devID); err == nil {
-					targetDeviceIDs = append(targetDeviceIDs, devID)
-				}
-			}
-			if len(targetDeviceIDs) == 0 {
-				writeError(w, r, http.StatusUnprocessableEntity, "invalid_device", "No enabled target devices matched")
-				return
-			}
-		}
-	}
 
 	var createdID uuid.UUID
 	err = tx.QueryRow(r.Context(),
-		`INSERT INTO messages (source_id, channel_id, title, body, priority, dedup_key, payload, target_devices) 
+		`INSERT INTO messages (channel_id, token_id, source_label, title, body, priority, dedup_key, payload)
 		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
-		identity.sourceID, channelID, req.Title, req.Body, req.Priority, req.DedupKey, req.Payload, cleanDevices).Scan(&createdID)
+		identity.ChannelID, identity.TokenID, identity.Label, req.Title, req.Body, req.Priority, req.DedupKey, req.Payload).Scan(&createdID)
 	if err != nil {
 		writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to create message")
 		return
@@ -182,72 +139,16 @@ func createMessage(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to record message event")
 		return
 	}
-
-	if len(targetDeviceIDs) > 0 {
-		// Targeted mode: route only to target devices
-		_, err = tx.Exec(r.Context(),
-			`INSERT INTO delivery_attempts(message_id, subscription_id, device_id, status)
-			 SELECT $1, p.id, d.id, 'pending'
-			 FROM push_subscriptions p
-			 JOIN devices d ON d.id=p.device_id
-			 JOIN user_settings s ON s.singleton=true
-			 WHERE d.id = ANY($2) AND d.enabled AND s.push_enabled AND (d.delivery_type = 'all' OR 'webpush' = ANY(string_to_array(d.delivery_type, ',')))
-			   AND p.disabled_at IS NULL
-			   AND (p.expiration_time IS NULL OR p.expiration_time>(extract(epoch FROM now())*1000)::bigint)`,
-			createdID, targetDeviceIDs)
-		if err != nil {
-			writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to queue targeted push delivery")
-			return
-		}
-		_, err = tx.Exec(r.Context(),
-			`INSERT INTO delivery_attempts(message_id, device_id, status)
-			 SELECT $1, d.id, 'pending'
-			 FROM devices d
-			 WHERE d.id = ANY($2) AND d.enabled AND (d.delivery_type = 'all' OR string_to_array(d.delivery_type, ',') && ARRAY['bark', 'ntfy', 'webhook'])
-			   AND (d.delivery_config->>'bark_key' IS NOT NULL OR d.delivery_config->>'device_key' IS NOT NULL OR d.delivery_config->>'webhook_url' IS NOT NULL OR d.delivery_config->>'topic' IS NOT NULL)`,
-			createdID, targetDeviceIDs)
-		if err != nil {
-			writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to queue targeted device delivery")
-			return
-		}
-	} else {
-		// Broadcast mode: route to devices subscribed to channel
-		_, err = tx.Exec(r.Context(),
-			`INSERT INTO delivery_attempts(message_id, subscription_id, device_id, status)
-			 SELECT $1, p.id, d.id, 'pending'
-			 FROM push_subscriptions p
-			 JOIN devices d ON d.id=p.device_id
-			 JOIN user_settings s ON s.singleton=true
-			 JOIN device_channel_subscriptions sub ON sub.device_id=d.id AND sub.channel_id=$2
-			 WHERE p.disabled_at IS NULL AND d.enabled AND s.push_enabled AND sub.enabled
-			   AND (d.delivery_type = 'all' OR 'webpush' = ANY(string_to_array(d.delivery_type, ',')))
-			   AND array_position(ARRAY['low', 'normal', 'high', 'critical']::varchar[], $3::varchar) >= array_position(ARRAY['low', 'normal', 'high', 'critical']::varchar[], sub.min_priority)
-			   AND (p.expiration_time IS NULL OR p.expiration_time>(extract(epoch FROM now())*1000)::bigint)`,
-			createdID, channelID, req.Priority)
-		if err != nil {
-			writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to queue push delivery")
-			return
-		}
-		_, err = tx.Exec(r.Context(),
-			`INSERT INTO delivery_attempts(message_id, device_id, status)
-			 SELECT $1, d.id, 'pending'
-			 FROM devices d
-			 JOIN device_channel_subscriptions sub ON sub.device_id=d.id AND sub.channel_id=$2
-			 WHERE d.enabled AND sub.enabled AND (d.delivery_type = 'all' OR string_to_array(d.delivery_type, ',') && ARRAY['bark', 'ntfy', 'webhook'])
-			   AND array_position(ARRAY['low', 'normal', 'high', 'critical']::varchar[], $3::varchar) >= array_position(ARRAY['low', 'normal', 'high', 'critical']::varchar[], sub.min_priority)
-			   AND (d.delivery_config->>'bark_key' IS NOT NULL OR d.delivery_config->>'device_key' IS NOT NULL OR d.delivery_config->>'webhook_url' IS NOT NULL OR d.delivery_config->>'topic' IS NOT NULL)`,
-			createdID, channelID, req.Priority)
-		if err != nil {
-			writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to queue device delivery")
-			return
-		}
+	if err := enqueueDeliveryAttempts(r.Context(), tx, identity.ChannelID, createdID, req.Priority); err != nil {
+		writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to queue deliveries")
+		return
 	}
 	snapshot, err := json.Marshal(msg)
 	if err != nil {
 		writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to encode idempotency response")
 		return
 	}
-	if _, err := tx.Exec(r.Context(), `INSERT INTO idempotency_records (source_id,idempotency_key,request_hash,message_id,response_snapshot) VALUES ($1,$2,$3,$4,$5)`, identity.sourceID, key, requestHash[:], createdID, snapshot); err != nil {
+	if _, err := tx.Exec(r.Context(), `INSERT INTO idempotency_records (token_id,idempotency_key,request_hash,message_id,response_snapshot) VALUES ($1,$2,$3,$4,$5)`, identity.TokenID, key, requestHash[:], createdID, snapshot); err != nil {
 		writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to record idempotency key")
 		return
 	}
@@ -266,17 +167,14 @@ func validateCreateMessage(req *createMessageRequest) error {
 	if req.Body != nil && len(*req.Body) > 20000 {
 		return errors.New("body must not exceed 20000 characters")
 	}
-	if len(req.Channel) > 64 || (req.Channel != "" && len(req.Channel) < 1) {
-		return errors.New("channel must be 1 to 64 characters")
+	if len(req.Channel) > 64 {
+		return errors.New("channel must not exceed 64 characters")
 	}
 	if req.Priority != "" && !contains([]string{"low", "normal", "high", "critical"}, req.Priority) {
 		return errors.New("invalid priority")
 	}
 	if req.DedupKey != nil && len(*req.DedupKey) > 256 {
 		return errors.New("dedup_key must not exceed 256 characters")
-	}
-	if len(req.Devices) > 100 {
-		return errors.New("devices cannot exceed 100 items")
 	}
 	return nil
 }
@@ -289,13 +187,13 @@ func listMessages(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for key := range values {
-		if !contains([]string{"limit", "cursor", "status", "priority", "channel", "source_id", "starred", "q", "created_after", "created_before"}, key) {
+		if !contains([]string{"limit", "cursor", "status", "priority", "channel", "starred", "q", "created_after", "created_before"}, key) {
 			writeError(w, r, http.StatusBadRequest, "invalid_query", "Unknown message list parameter")
 			return
 		}
 	}
 	filter := map[string]string{}
-	for _, name := range []string{"status", "priority", "channel", "source_id", "starred", "q", "created_after", "created_before"} {
+	for _, name := range []string{"status", "priority", "channel", "starred", "q", "created_after", "created_before"} {
 		filter[name] = values.Get(name)
 	}
 	if filter["status"] != "" && !contains([]string{"unread", "read", "archived"}, filter["status"]) {
@@ -305,12 +203,6 @@ func listMessages(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 	if filter["priority"] != "" && !contains([]string{"low", "normal", "high", "critical"}, filter["priority"]) {
 		writeError(w, r, http.StatusBadRequest, "invalid_priority", "Invalid priority")
 		return
-	}
-	if filter["source_id"] != "" {
-		if _, err := uuid.Parse(filter["source_id"]); err != nil {
-			writeError(w, r, http.StatusBadRequest, "invalid_source_id", "source_id must be a UUID")
-			return
-		}
 	}
 	if filter["starred"] != "" {
 		if _, err := strconv.ParseBool(filter["starred"]); err != nil {
@@ -348,7 +240,7 @@ func listMessages(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 		}
 		before, beforeID = payload.CreatedAt, payload.ID
 	}
-	query := `SELECT m.id,m.title,m.body,s.id,s.name,s.type,c.slug,m.priority,m.status,m.starred,m.dedup_key,m.payload,m.created_at,m.read_at,m.archived_at,m.target_devices FROM messages m JOIN sources s ON s.id=m.source_id JOIN channels c ON c.id=m.channel_id WHERE m.deleted_at IS NULL`
+	query := `SELECT m.id,m.title,m.body,m.token_id,m.source_label,c.slug,m.priority,m.status,m.starred,m.dedup_key,m.payload,m.created_at,m.read_at,m.archived_at FROM messages m JOIN channels c ON c.id=m.channel_id WHERE m.deleted_at IS NULL`
 	args := []any{}
 	add := func(condition string, value any) {
 		args = append(args, value)
@@ -362,9 +254,6 @@ func listMessages(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 	}
 	if filter["channel"] != "" {
 		add("c.slug=$%d", filter["channel"])
-	}
-	if filter["source_id"] != "" {
-		add("m.source_id=$%d", filter["source_id"])
 	}
 	if filter["starred"] != "" {
 		starred, _ := strconv.ParseBool(filter["starred"])
@@ -591,12 +480,12 @@ type messageQuerier interface {
 
 func loadMessageQuery(r *http.Request, q messageQuerier, id uuid.UUID) (message, error) {
 	var item message
-	err := scanMessage(q.QueryRow(r.Context(), `SELECT m.id,m.title,m.body,s.id,s.name,s.type,c.slug,m.priority,m.status,m.starred,m.dedup_key,m.payload,m.created_at,m.read_at,m.archived_at,m.target_devices FROM messages m JOIN sources s ON s.id=m.source_id JOIN channels c ON c.id=m.channel_id WHERE m.id=$1 AND m.deleted_at IS NULL`, id), &item)
+	err := scanMessage(q.QueryRow(r.Context(), `SELECT m.id,m.title,m.body,m.token_id,m.source_label,c.slug,m.priority,m.status,m.starred,m.dedup_key,m.payload,m.created_at,m.read_at,m.archived_at FROM messages m JOIN channels c ON c.id=m.channel_id WHERE m.id=$1 AND m.deleted_at IS NULL`, id), &item)
 	return item, err
 }
 func scanMessage(row pgx.Row, item *message) error {
 	var payload []byte
-	err := row.Scan(&item.ID, &item.Title, &item.Body, &item.Source.ID, &item.Source.Name, &item.Source.Type, &item.Channel, &item.Priority, &item.Status, &item.Starred, &item.DedupKey, &payload, &item.CreatedAt, &item.ReadAt, &item.ArchivedAt, &item.TargetDevices)
+	err := row.Scan(&item.ID, &item.Title, &item.Body, &item.Source.ID, &item.Source.Name, &item.Channel, &item.Priority, &item.Status, &item.Starred, &item.DedupKey, &payload, &item.CreatedAt, &item.ReadAt, &item.ArchivedAt)
 	if err != nil {
 		return err
 	}

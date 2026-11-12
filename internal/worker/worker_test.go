@@ -2,6 +2,7 @@ package worker
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -56,5 +57,36 @@ func TestRetryDelayCapsAndGrows(t *testing.T) {
 	}
 	if capDelay < time.Hour || capDelay > time.Hour+5*time.Second {
 		t.Fatalf("retry cap out of range: %s", capDelay)
+	}
+}
+
+func TestMarshalPushPayloadTruncatesBody(t *testing.T) {
+	messageID := uuid.New()
+	body := strings.Repeat("x", 600)
+	payload, err := marshalPushPayload(pushMessage{ID: messageID, Title: "title", Body: &body, Priority: "normal", Channel: "alerts"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded map[string]any
+	if err := json.Unmarshal(payload, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	truncated := decoded["body"].(string)
+	if runes := []rune(truncated); len(runes) != 501 {
+		t.Fatalf("truncated body runes=%d want 501", len(runes))
+	}
+	if !strings.HasSuffix(truncated, "…") {
+		t.Fatalf("truncated body missing marker: %q", truncated)
+	}
+
+	payload, err = marshalPushPayload(pushMessage{ID: messageID, Title: "title", Priority: "normal", Channel: "alerts"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(payload, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if decoded["body"] != "" {
+		t.Fatalf("nil body marshaled as %v", decoded["body"])
 	}
 }

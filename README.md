@@ -2,20 +2,22 @@
 
 > 个人通知中心与事件路由器后端服务。基于 Go (Chi + pgx) 单体模块化架构设计，仅依赖 PostgreSQL。
 
-Authoritative 接口契约定义于 `docs/contracts/`，完整开发者调用文档见 `wiki/API.md`。
+Authoritative 接口契约定义于 `docs/contracts/`（v2.0），完整开发者调用文档见 `wiki/API.md`。
 
 ---
 
 ## 核心架构设计
 
-单进程 Go 服务部署在 PostgreSQL 之上。所有业务状态变更及其关联的 Outbox 领域事件均在**同一个数据库事务**中提交；后台调度 Worker 异步并行派发任务至 WebSocket 实时客户端、浏览器 Web Push 以及外部通知渠道（Bark / ntfy / Webhook），并执行指数退避重试和过期事件数据裁剪。
+单进程 Go 服务部署在 PostgreSQL 之上。**频道是唯一的路由对象**：每个频道拥有自己的发送令牌、送达目的地（Bark / ntfy / Webhook）和 Web Push 设备范围。所有业务状态变更及其关联的 Outbox 领域事件均在**同一个数据库事务**中提交；后台调度 Worker 异步并行派发任务至 WebSocket 实时客户端、浏览器 Web Push 以及外部通知渠道，并执行指数退避重试和过期事件数据裁剪。
 
 ```
 [ 消息生产 POST /api/v1/messages ]
+  │  Bearer <channel token>（令牌决定频道）
+  ├── 1. 事务写入 (messages + outbox_events + delivery_attempts)
   │
-  ├── 1. 事务写入 (messages + outbox_events)
-  │
-  ├── 2. 路由判定 (定向 devices 优先，缺省走 channel 订阅匹配)
+  ├── 2. 扇出判定
+  │     ├── Web Push：频道 push_enabled + all/selected 设备范围
+  │     └── 目的地：频道绑定的 Bark / ntfy / Webhook（各自 min_priority）
   │
   └── 3. 异步调度 Worker (FOR UPDATE SKIP LOCKED)
         ├── Web Push (VAPID / RFC 8292 自签)
@@ -31,33 +33,37 @@ Authoritative 接口契约定义于 `docs/contracts/`，完整开发者调用文
 | `cmd/pulse` | 程序入口：配置加载、数据库迁移执行、HTTP 服务与 Worker 调度器启动、优雅停机 |
 | `internal/app` | 环境变量配置解析与启动前严格校验 |
 | `internal/database` | pgx 连接池初始化与 golang-migrate 迁移执行器 |
-| `internal/httpapi` | REST/WS 路由处理器与中间件：请求 ID 追踪、Panic 恢复、访问日志、Prometheus 指标、来源 API Key 鉴权、Cookie 会话管理与 CSRF 双提交校验 |
-| `internal/service` | 领域业务逻辑：会话管理、来源身份鉴权、事件流回放与全局水印 |
+| `internal/httpapi` | REST/WS 路由处理器与中间件：请求 ID 追踪、Panic 恢复、访问日志、Prometheus 指标、频道令牌鉴权、Cookie 会话管理与 CSRF 双提交校验、频道/令牌/目的地/设备管理 |
 | `internal/outbox` | 基于全局单调自增 Sequence 的事务性发件箱写入 |
-| `internal/worker` | 发件箱消费与投递调度：`FOR UPDATE SKIP LOCKED` 并发抢占、多通道发送、失败重试、过期订阅与数据裁剪 |
+| `internal/worker` | 发件箱消费与投递调度：`FOR UPDATE SKIP LOCKED` 并发抢占、多通道发送、失败重试（上限 10 次）、过期订阅与数据裁剪 |
 | `internal/push` | 多渠道输出插件：Web Push 发送器、Bark 关键提醒客户端、ntfy 客户端、通用 Webhook 发送器 |
-| `internal/security` | 静态数据加密（基于 AES-GCM 保护订阅密钥及敏感凭证） |
+| `internal/security` | 静态数据加密（基于 AES-GCM 保护 Web Push 订阅密钥） |
 | `migrations/` | 数据库 SQL 迁移文件，随容器镜像一同打包分发 |
 | `wiki/` | 详尽开发者与集成 API 调用手册（包含 Python/Shell/GitHub Actions 接入示例） |
 
 ---
 
-## 核心演进与能力体系 (v0.3.0)
+## 核心能力体系 (v2.0)
 
-1. **多通道并发扇出与定向投递**：
-   - 支持向特定目标设备（`devices: ["iphone-main"]`）精准定向投递；
-   - 缺省按频道订阅（Pub/Sub）广播，支持每台设备配置独立的 `min_priority` 提醒级别；
-   - 覆盖 Web Push、Bark（绕过静音模式循环响铃 30 秒）、ntfy 及自定义 Webhook。
-2. **设备全局唯一标识与趣味别名**：
-   - 每台设备在系统内拥有系统 UUID 与全局唯一 `identifier`（正则 `^[a-z0-9][a-z0-9_-]{0,63}$`）；
-   - 新设备首次接入自动分配趣味组合名称（如 `iPhone · swift-falcon`），支持用户随时修改并锁定防覆盖。
-3. **事务发件箱与幂等保证**：
-   - 消息生产强制要求 `Idempotency-Key`，天然免疫网络抖动重复发送；
+1. **频道即路由**：
+   - 一个频道同时配置发送令牌、外部目的地和 Web Push 范围；
+   - 发送端只持有 Bearer token，**频道由 token 推导**，请求体不再选择频道；
+   - 定向发送通过专用频道实现（只挂一个目的地，或 `push_scope=selected` 只选目标设备）。
+2. **多目的地并发扇出**：
+   - 每条目的地（Bark / ntfy / Webhook）独立生成投递任务，失败只重试该目的地；
+   - 目的地支持最低优先级阈值；Web Push 支持设备级全局阈值；
+   - 目的地敏感配置只写不读，API 返回 `"***"`。
+3. **Web Push 设备范围**：
+   - `push_enabled` 控制频道是否扇出到 Web Push；
+   - `push_scope=all | selected` + `channel_push_devices` 精确控制目标设备。
+4. **事务发件箱与幂等保证**：
+   - 消息生产强制要求 `Idempotency-Key`，按 token 作用域去重；
    - 全局 monotonic `BIGINT` 序列，实时 WebSocket 与事件流按游标断点续传。
-4. **安全加固**：
-   - 外部消息生产仅认 Source Bearer Key，明文仅展示一次，服务端仅存 SHA-256 哈希；
+5. **安全加固**：
+   - 频道令牌明文仅展示一次，服务端仅存 SHA-256 哈希；
    - 仪表盘全流程双提交 CSRF 校验（Origin 来源 + SameSite Cookie + X-CSRF-Token）；
-   - Web Push 端点严格 SSRF 防护（拦截私网与环回地址，锁定 DNS 校验）。
+   - Web Push 端点严格 SSRF 防护（拦截私网与环回地址，锁定 DNS 校验）；
+   - 目的地配置脱敏、日志不打印 config。
 
 ---
 
@@ -68,7 +74,7 @@ Authoritative 接口契约定义于 `docs/contracts/`，完整开发者调用文
 | `PULSE_HTTP_ADDR` | 否 | `:8080` | HTTP 监听端口与地址 |
 | `PULSE_DATABASE_URL` | **是** | — | PostgreSQL 连接串 (`postgres://user:pass@host:5432/dbname`) |
 | `PULSE_MIGRATIONS_DIR` | 否 | `migrations` | SQL 迁移文件目录路径 |
-| `PULSE_VERSION` | 否 | `v0.3.1` | 健康检查与状态接口上报的版本号 |
+| `PULSE_VERSION` | 否 | `v2.0.0` | 健康检查与状态接口上报的版本号 |
 | `PULSE_LOG_LEVEL` | 否 | `info` | 日志级别：`debug` / `info` / `warn` / `error` |
 | `PULSE_ALLOWED_ORIGINS` | 否 | — | 附加跨域白名单（逗号分隔，如本地开发 `http://localhost:5173`） |
 | `PULSE_SESSION_TOKEN` | 否 | — | 控制台初始 Bootstrap 会话密钥（存哈希一次性初始化） |
@@ -77,6 +83,8 @@ Authoritative 接口契约定义于 `docs/contracts/`，完整开发者调用文
 | `PULSE_VAPID_PRIVATE_KEY` | 推送必填 | — | Web Push VAPID 私钥（严禁外泄） |
 | `PULSE_VAPID_SUBJECT` | 否 | `mailto:admin@example.com` | VAPID 联系人 Subject |
 | `PULSE_SHUTDOWN_TIMEOUT_SECONDS` | 否 | `10` | 优雅停机超时时间 (1–300 秒) |
+
+---
 
 ---
 
@@ -104,19 +112,18 @@ POSTGRES_DB=pulse_test POSTGRES_PASSWORD=pulse-test-only POSTGRES_PORT=15432 doc
 
 ## API 快速调用示例
 
-发送一条消息（支持定向指定设备）：
+1. 在 Pulse Web 后台创建频道 `deploys`，勾选 Web Push / 添加 Bark 目的地，并生成发送令牌。
+2. 使用该令牌发送消息（令牌决定频道，无需再传 `channel`）：
 
 ```bash
 curl -X POST http://localhost:8080/api/v1/messages \
-  -H "Authorization: Bearer <SOURCE_KEY>" \
+  -H "Authorization: Bearer <CHANNEL_TOKEN>" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
   -d '{
     "title": "备份完成",
     "body": "全量备份完成，共耗时 42 秒。",
-    "channel": "deploys",
-    "priority": "normal",
-    "devices": ["iphone-main"]
+    "priority": "normal"
   }'
 ```
 
@@ -126,8 +133,9 @@ curl -X POST http://localhost:8080/api/v1/messages \
 
 ## 契约与规范文件
 
-- `docs/contracts/openapi.yaml` — Pulse v0.2.0 REST API 权威规范 (OpenAPI 3.1)
-- `docs/contracts/AMENDMENTS-v0.2.0.md` — v0.2.0 增补修订备忘
+- `docs/contracts/openapi.yaml` — Pulse v2.0 REST API 权威规范 (OpenAPI 3.1)
+- `docs/contracts/AMENDMENTS-v2.0.md` — v2.0 破坏性变更与迁移说明
 - `docs/contracts/websocket-v1.schema.json` — WebSocket 控制与事件帧 JSON Schema
+- `docs/contracts/behaviors.md` — 前后端行为断言表
 - `docs/contracts/README.md` — 协议决策与核心约定
 - `wiki/API.md` — 完整开发者接入指南与多语言代码示例
