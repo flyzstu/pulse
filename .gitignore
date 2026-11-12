@@ -12,3 +12,7 @@
 # Editors
 .idea/
 .vscode/
+
+# Frontend build output (embedded at image build time)
+/web/dist
+/web/node_modules

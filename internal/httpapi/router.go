@@ -81,5 +81,7 @@ func NewRouter(version string, db *pgxpool.Pool, vapidPublicKey, vapidPrivateKey
 		dashboard.Patch("/settings", func(w http.ResponseWriter, r *http.Request) { updateSettings(db, w, r) })
 		api.Mount("/", dashboard)
 	})
+	// Everything else is the embedded PWA (SPA fallback inside StaticHandler).
+	router.NotFound(StaticHandler().ServeHTTP)
 	return router
 }

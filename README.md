@@ -1,12 +1,34 @@
-# Pulse 后端服务 (pulse-server)
+# Pulse
 
-> 个人通知中心与事件路由器后端服务。基于 Go (Chi + pgx) 单体模块化架构设计，仅依赖 PostgreSQL。
+> 个人通知中心：Go 后端 + React PWA 前端，契约优先，单镜像部署。
 
-Authoritative 接口契约定义于 `docs/contracts/`（v2.0），完整开发者调用文档见 `wiki/API.md`。
+一个仓库、一个镜像。Go 服务同时提供 REST/WS API 与内嵌的前端（`//go:embed`），
+因此前后端版本永远一致、同源无需 CORS，部署只需一个 Deployment。
+
+| 目录 | 内容 |
+|---|---|
+| `cmd/` `internal/` `migrations/` | Go 后端（Chi + pgx，仅依赖 PostgreSQL） |
+| `web/` | React 19 + Vite + Tailwind 的 PWA 前端 |
+| `docs/contracts/` | 权威接口契约（OpenAPI 3.1 + WS JSON Schema，v2.0） |
+| `wiki/API.md` | 完整开发者接入手册 |
+| `deployments/kubernetes/` | fly97 k0s 部署清单与 Authelia OIDC 接入说明 |
+
+## 构建与运行
+
+```bash
+# 单镜像：多阶段构建会先构建 web/，再把它嵌入 Go 二进制
+docker build -t pulse .
+
+# 本地开发
+go test ./...                    # 后端单测
+cd web && npm ci && npm run dev  # 前端（PULSE_API_PROXY 指向后端）
+```
+
+后端可脱离前端独立构建（`internal/httpapi/static/` 里有占位页），但镜像构建总是包含真实产物。
 
 ---
 
-## 核心架构设计
+## 后端架构设计
 
 单进程 Go 服务部署在 PostgreSQL 之上。**频道是唯一的路由对象**：每个频道拥有自己的发送令牌、送达目的地（Bark / ntfy / Webhook）和 Web Push 设备范围。所有业务状态变更及其关联的 Outbox 领域事件均在**同一个数据库事务**中提交；后台调度 Worker 异步并行派发任务至 WebSocket 实时客户端、浏览器 Web Push 以及外部通知渠道，并执行指数退避重试和过期事件数据裁剪。
 

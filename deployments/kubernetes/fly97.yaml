@@ -133,3 +133,31 @@ spec:
       port: 8080
       targetPort: http
   type: ClusterIP
+---
+# Single entry: /api and the embedded PWA are served by the same pod.
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: pulse
+  labels:
+    app.kubernetes.io/name: pulse
+spec:
+  entryPoints:
+    - https
+  routes:
+    # Machine clients (channel bearer tokens) hit /api directly; app-level auth
+    # only, forward-auth would break non-browser senders.
+    - kind: Rule
+      match: "Host(`pulse.fly97.fun`) && PathPrefix(`/api`)"
+      services:
+        - name: pulse
+          port: 8080
+    # Human UI: Authelia two-factor at the edge.
+    - kind: Rule
+      match: "Host(`pulse.fly97.fun`)"
+      middlewares:
+        - name: authelia-forwardauth
+      services:
+        - name: pulse
+          port: 8080
+  tls: {}
