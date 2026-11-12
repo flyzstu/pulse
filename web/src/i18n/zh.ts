@@ -344,11 +344,12 @@ export const zh: Record<TKey, string> = {
   "auth.unauthenticatedTitle": "需要登录",
   "auth.ssoLogin": "通过 SSO 登录",
   "auth.unauthenticatedDesc": "尚未登录。Pulse 会通过部署方配置的 SSO 自动完成登录；若未完成，请使用下方按钮。",
+  "auth.tokenDesc": "尚未登录。请使用部署方提供的 pulse_session cookie，或通过 SSO 登录。",
   "auth.unreachableTitle": "无法连接 Pulse 服务器",
   "auth.unreachableDesc": "请检查网络或配置的 API 地址后重试。({error})",
   "nav.logout": "退出登录",
   "auth.logoutTitle": "退出登录？",
-  "auth.logoutDesc": "将结束当前浏览器的会话。消息状态全局共享，不受其他设备影响。",
+  "auth.logoutDesc": "将结束当前浏览器的会话；启用 SSO 时会同时退出身份提供方。消息状态全局共享，不受其他设备影响。",
 
   "conn.resyncing": "正在同步…",
 

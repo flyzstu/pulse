@@ -390,11 +390,12 @@ export const en = {
   "auth.ssoLogin": "Sign in with SSO",
   "auth.unauthenticatedDesc":
     "Not signed in. Pulse signs you in automatically through your deployment's SSO; if that did not complete, use the button below.",
+  "auth.tokenDesc": "Not signed in. Set the pulse_session cookie provided by your deployment, or sign in through your SSO edge.",
   "auth.unreachableTitle": "Pulse server unreachable",
   "auth.unreachableDesc": "Check the network or the configured API base URL, then retry. ({error})",
   "nav.logout": "Sign out",
   "auth.logoutTitle": "Sign out?",
-  "auth.logoutDesc": "Ends the session in this browser. Message state is shared and unaffected on other devices.",
+  "auth.logoutDesc": "Ends the session in this browser and, when SSO is enabled, signs you out of the identity provider. Message state is shared and unaffected on other devices.",
 
   "conn.resyncing": "Syncing…",
 

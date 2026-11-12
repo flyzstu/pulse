@@ -43,6 +43,8 @@ function SessionGate() {
   const phase = useSession((s) => s.phase);
   const check = useSession((s) => s.check);
   const reachabilityError = useSession((s) => s.reachabilityError);
+  const authMode = useSession((s) => s.authMode);
+  const loginUrl = useSession((s) => s.loginUrl);
   const t = useT();
 
   useEffect(() => {
@@ -62,22 +64,23 @@ function SessionGate() {
 
   if (phase === "unauthenticated" || phase === "unreachable") {
     const unreachable = phase === "unreachable";
-    // SSO edge auth (Authelia): anyone who reaches this gate signed in at the
-    // edge, so bounce through the session bridge automatically. The
-    // sessionStorage flag runs the redirect at most once per tab.
-    let bridgeTried: boolean;
+    // OIDC: redirect to the backend login endpoint automatically at most once
+    // per tab. If the callback still yields no session, show the manual screen
+    // (with an explicit SSO button) instead of looping. Logout keeps the flag
+    // set, so signing out stays on the manual screen.
+    let oidcTried: boolean;
     try {
-      bridgeTried = window.sessionStorage.getItem("pulse.bridge_tried") === "1";
+      oidcTried = window.sessionStorage.getItem("pulse.oidc_tried") === "1";
     } catch {
-      bridgeTried = false;
+      oidcTried = false;
     }
-    if (!unreachable && !bridgeTried) {
+    if (!unreachable && authMode === "oidc" && loginUrl && !oidcTried) {
       try {
-        window.sessionStorage.setItem("pulse.bridge_tried", "1");
+        window.sessionStorage.setItem("pulse.oidc_tried", "1");
       } catch {
         // ignore
       }
-      window.location.assign("/__pulse_session");
+      window.location.assign(loginUrl);
       return (
         <div className="flex h-dvh items-center justify-center bg-bg">
           <div className="flex items-center gap-2 text-[13.5px] text-ink-secondary">
@@ -101,12 +104,14 @@ function SessionGate() {
           <p className="mt-1.5 text-[13px] leading-relaxed text-ink-secondary">
             {unreachable
               ? t("auth.unreachableDesc", { error: reachabilityError ?? "" })
-              : t("auth.unauthenticatedDesc")}
+              : authMode === "oidc"
+                ? t("auth.unauthenticatedDesc")
+                : t("auth.tokenDesc")}
           </p>
           <div className="mt-4 flex items-center justify-center gap-2">
-            {!unreachable && (
+            {!unreachable && authMode === "oidc" && loginUrl && (
               <a
-                href="/__pulse_session"
+                href={loginUrl}
                 className="inline-flex h-9 items-center rounded-md bg-brand px-4 text-[13.5px] font-medium text-white hover:bg-brand-strong"
               >
                 {t("auth.ssoLogin")}

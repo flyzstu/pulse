@@ -57,7 +57,7 @@ npm run icons      # 重新生成 PWA 图标
 npm run dev:mock   # 契约 mock 后端
 ```
 
-登录说明：单用户部署，契约未定义登录端点。前端启动时探测 `GET /api/v1/session`，未登录会显示引导屏；后端通过环境变量 `PULSE_SESSION_TOKEN` 注入会话，浏览器将该值设为 `pulse_session` cookie 即完成登录。生产环境由 nginx 的 `/__pulse_session` 桥接 SSO。
+登录说明：单用户部署，使用 Authelia OIDC。前端启动时探测 `GET /api/v1/session` 和 `GET /api/v1/auth/info`；未登录时自动跳转 `/api/v1/auth/login`，由后端完成授权码 + PKCE 流程并下发 `pulse_session`（HttpOnly）+ `pulse_csrf` cookie。登出走 `/api/v1/auth/logout`，同时撤销本地会话并触发 Authelia RP-Initiated Logout。开发环境可用 `PULSE_SESSION_TOKEN` 手工建立会话。
 
 ---
 
