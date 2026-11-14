@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"math"
 	"math/rand/v2"
+	"regexp"
 	"strings"
 	"time"
 
@@ -60,11 +61,7 @@ type pushMessage struct {
 func marshalPushPayload(message pushMessage) ([]byte, error) {
 	body := ""
 	if message.Body != nil {
-		body = *message.Body
-		runes := []rune(body)
-		if len(runes) > 500 {
-			body = string(runes[:500]) + "…"
-		}
+		body = notificationBody(*message.Body)
 	}
 	return json.Marshal(map[string]any{
 		"message_id": message.ID.String(),
@@ -73,6 +70,94 @@ func marshalPushPayload(message pushMessage) ([]byte, error) {
 		"priority":   message.Priority,
 		"channel":    message.Channel,
 	})
+}
+
+const notificationBodyLimit = 500
+
+var (
+	mdHTMLComment   = regexp.MustCompile(`(?s)<!--.*?-->`)
+	mdFence         = regexp.MustCompile("^\\s{0,3}(?:`{3,}|~{3,})")
+	mdRule          = regexp.MustCompile(`^\s{0,3}(?:\*\s*){3,}$|^\s{0,3}(?:-\s*){3,}$|^\s{0,3}(?:_\s*){3,}$`)
+	mdSetext        = regexp.MustCompile(`^\s{0,3}(?:=+|-+)\s*$`)
+	mdTableDivider  = regexp.MustCompile(`^\s*\|?(?:\s*:?-+:?\s*\|)+\s*:?-*:?\s*$`)
+	mdReferenceDef  = regexp.MustCompile(`^\s{0,3}\[[^\]]+\]:\s+\S.*$`)
+	mdHeading       = regexp.MustCompile(`^\s{0,3}#{1,6}\s+`)
+	mdHeadingClose  = regexp.MustCompile(`\s+#+\s*$`)
+	mdBlockquote    = regexp.MustCompile(`^\s{0,3}>\s?`)
+	mdListMarker    = regexp.MustCompile(`^\s{0,3}(?:[-*+]|\d{1,9}[.)])\s+`)
+	mdTaskBox       = regexp.MustCompile(`^\[[ xX]\]\s+`)
+	mdEscape        = regexp.MustCompile("\\\\([\\\\`*_{}\\[\\]()#+\\-.!>~|])")
+	mdImage         = regexp.MustCompile(`!\[([^\]]*)\]\([^)]*\)`)
+	mdLink          = regexp.MustCompile(`\[([^\]]+)\]\([^)]*\)`)
+	mdReferenceLink = regexp.MustCompile(`\[([^\]]+)\]\[[^\]]*\]`)
+	mdURLAutolink   = regexp.MustCompile(`<((?:https?://|mailto:)[^>\s]+)>`)
+	mdEmailAutolink = regexp.MustCompile(`<([^>\s]+@[^>\s]+)>`)
+	mdHTMLTag       = regexp.MustCompile(`</?[A-Za-z][^>]*>`)
+	mdCodeSpan      = regexp.MustCompile("`+([^`]+)`+")
+	mdBoldItalic    = regexp.MustCompile(`\*\*\*(\S(?:.*?\S)?)\*\*\*`)
+	mdBold          = regexp.MustCompile(`\*\*(\S(?:.*?\S)?)\*\*`)
+	mdItalic        = regexp.MustCompile(`\*(\S(?:.*?\S)?)\*`)
+	mdStrike        = regexp.MustCompile(`~~(\S(?:.*?\S)?)~~`)
+	mdBoldUnders    = regexp.MustCompile(`___([^\s_](?:[^_]*?[^\s_])?)___`)
+	mdItalicUnders  = regexp.MustCompile(`__([^\s_](?:[^_]*?[^\s_])?)__`)
+	mdWordUnders    = regexp.MustCompile(`(^|[^\p{L}\p{N}_])_(\S(?:.*?\S)?)_([^\p{L}\p{N}_]|$)`)
+)
+
+// notificationBody derives display-oriented plain text from a Markdown message
+// body for the Web Push payload (push-payload-v1 derivation rule): strip
+// Markdown syntax, collapse whitespace, truncate. The service worker renders
+// this string verbatim, so no Markdown may survive.
+func notificationBody(markdown string) string {
+	text := strings.ReplaceAll(markdown, "\r\n", "\n")
+	text = strings.ReplaceAll(text, "\r", "\n")
+	text = mdHTMLComment.ReplaceAllString(text, " ")
+
+	lines := strings.Split(text, "\n")
+	plain := make([]string, 0, len(lines))
+	inFence := false
+	for _, line := range lines {
+		if mdFence.MatchString(line) {
+			inFence = !inFence
+			continue
+		}
+		if !inFence {
+			if mdRule.MatchString(line) || mdSetext.MatchString(line) || mdTableDivider.MatchString(line) || mdReferenceDef.MatchString(line) {
+				continue
+			}
+			line = mdHeading.ReplaceAllString(line, "")
+			line = mdHeadingClose.ReplaceAllString(line, "")
+			for mdBlockquote.MatchString(line) {
+				line = mdBlockquote.ReplaceAllString(line, "")
+			}
+			line = mdListMarker.ReplaceAllString(line, "")
+			line = mdTaskBox.ReplaceAllString(line, "")
+			line = strings.ReplaceAll(line, "|", " ")
+		}
+		plain = append(plain, line)
+	}
+
+	text = strings.Join(plain, " ")
+	text = mdEscape.ReplaceAllString(text, "$1")
+	text = mdImage.ReplaceAllString(text, "$1")
+	text = mdLink.ReplaceAllString(text, "$1")
+	text = mdReferenceLink.ReplaceAllString(text, "$1")
+	text = mdURLAutolink.ReplaceAllString(text, "$1")
+	text = mdEmailAutolink.ReplaceAllString(text, "$1")
+	text = mdHTMLTag.ReplaceAllString(text, " ")
+	text = mdCodeSpan.ReplaceAllString(text, "$1")
+	text = mdBoldItalic.ReplaceAllString(text, "$1")
+	text = mdBold.ReplaceAllString(text, "$1")
+	text = mdItalic.ReplaceAllString(text, "$1")
+	text = mdStrike.ReplaceAllString(text, "$1")
+	text = mdBoldUnders.ReplaceAllString(text, "$1")
+	text = mdItalicUnders.ReplaceAllString(text, "$1")
+	text = mdWordUnders.ReplaceAllString(text, "${1}${2}${3}")
+	text = strings.Join(strings.Fields(text), " ")
+
+	if runes := []rune(text); len(runes) > notificationBodyLimit {
+		text = string(runes[:notificationBodyLimit]) + "…"
+	}
+	return text
 }
 
 func New(db *pgxpool.Pool, logger *slog.Logger, vapidPublic, vapidPrivate, vapidSubject, dataEncryptionKey string) *Worker {
@@ -164,7 +249,7 @@ func (w *Worker) processDeliveries(ctx context.Context) error {
 		status := 0
 		bodyStr := ""
 		if item.Body != nil {
-			bodyStr = *item.Body
+			bodyStr = notificationBody(*item.Body)
 		}
 
 		switch {

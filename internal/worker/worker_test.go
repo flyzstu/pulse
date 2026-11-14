@@ -60,6 +60,42 @@ func TestRetryDelayCapsAndGrows(t *testing.T) {
 	}
 }
 
+func TestNotificationBodyStripsMarkdown(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{"plain text", "deploy finished", "deploy finished"},
+		{"heading", "# Deploy done", "Deploy done"},
+		{"closed heading", "## Release ##", "Release"},
+		{"emphasis", "**bold** and *italic* and ~~struck~~", "bold and italic and struck"},
+		{"underscore emphasis", "_italic_ text", "italic text"},
+		{"intraword underscore", "snake_case_name stays", "snake_case_name stays"},
+		{"inline code", "run `pulse --help` now", "run pulse --help now"},
+		{"code fence", "```go\nfmt.Println(\"hi\")\n```", "fmt.Println(\"hi\")"},
+		{"link", "[status page](https://example.com) ok", "status page ok"},
+		{"image", "![chart](https://example.com/a.png) attached", "chart attached"},
+		{"reference link", "[docs][1]\n\n[1]: https://example.com", "docs"},
+		{"autolink", "see <https://example.com/a>", "see https://example.com/a"},
+		{"unordered list", "- one\n- two", "one two"},
+		{"ordered list", "1. one\n2. two", "one two"},
+		{"task list", "- [x] shipped", "shipped"},
+		{"blockquote", "> quoted text", "quoted text"},
+		{"table", "| a | b |\n|---|---|\n| 1 | 2 |", "a b 1 2"},
+		{"html tag", "<b>ok</b>", "ok"},
+		{"collapses whitespace", "line one\n\nline   two", "line one line two"},
+		{"keeps arithmetic asterisks", "2 * 3 = 6", "2 * 3 = 6"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := notificationBody(tt.input); got != tt.want {
+				t.Fatalf("notificationBody(%q) = %q, want %q", tt.input, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestMarshalPushPayloadTruncatesBody(t *testing.T) {
 	messageID := uuid.New()
 	body := strings.Repeat("x", 600)
