@@ -32,14 +32,14 @@ POST <your-webhook-url>
 **b) 轮询 API**（session 或 token 不适用于列表；用 Dashboard session 调）：
 
 ```bash
-curl -s https://pulse.example.com/api/v1/messages?limit=5 \
+curl -s https://pulse.fly97.fun:8443/api/v1/messages?limit=5 \
   -H "Cookie: pulse_session=..." | jq '.data[0].id'
 ```
 
 ## 2. 发表回复
 
 ```bash
-curl -X POST https://pulse.example.com/api/v1/messages/<message_id>/replies \
+curl -X POST https://pulse.fly97.fun:8443/api/v1/messages/<message_id>/replies \
   -H "Authorization: Bearer <CHANNEL_TOKEN>" \
   -H "Content-Type: application/json" \
   -d '{"body":"已处理：全量备份成功，耗时 42s，无错误。"}'
@@ -69,7 +69,7 @@ curl -X POST https://pulse.example.com/api/v1/messages/<message_id>/replies \
 ## 3. 读取线程（多轮对话上下文）
 
 ```bash
-curl -s "https://pulse.example.com/api/v1/messages/<message_id>/replies?limit=50" \
+curl -s "https://pulse.fly97.fun:8443/api/v1/messages/<message_id>/replies?limit=50" \
   -H "Authorization: Bearer <CHANNEL_TOKEN>"
 ```
 
@@ -109,7 +109,7 @@ curl -s "https://pulse.example.com/api/v1/messages/<message_id>/replies?limit=50
 ```python
 import requests
 
-PULSE = "https://pulse.example.com"
+PULSE = "https://pulse.fly97.fun:8443"
 TOKEN = "<CHANNEL_TOKEN>"          # 频道令牌，agent 身份
 HDRS = {"Authorization": f"Bearer {TOKEN}"}
 
