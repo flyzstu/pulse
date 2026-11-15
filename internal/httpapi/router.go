@@ -45,6 +45,11 @@ func NewRouter(version string, db *pgxpool.Pool, vapidPublicKey, vapidPrivateKey
 			createMessage(db, w, r)
 		})).ServeHTTP)
 		api.Get("/ws", func(w http.ResponseWriter, r *http.Request) { websocketEndpoint(db, allowedOrigins, w, r) })
+		// Replies accept EITHER a channel Bearer token (agent) or the browser
+		// session (user); they carry their own auth, so they must not sit
+		// behind the dashboard session middleware.
+		api.Post("/messages/{message_id}/replies", func(w http.ResponseWriter, r *http.Request) { createReply(db, allowedOrigins, w, r) })
+		api.Get("/messages/{message_id}/replies", func(w http.ResponseWriter, r *http.Request) { listReplies(db, allowedOrigins, w, r) })
 		if len(oidcConfigs) > 0 {
 			registerOIDCRoutes(api, db, oidcConfigs[0], logger)
 		} else {

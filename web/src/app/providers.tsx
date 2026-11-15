@@ -10,7 +10,7 @@ import { setRealtimeEventHandler, setRealtimeResyncHandler, useRealtime } from "
 import { useT } from "@/i18n";
 import type { WsServerEvent } from "@/api/types";
 
-const queryClient = new QueryClient({
+export const queryClient = new QueryClient({
   defaultOptions: {
     queries: { retry: 1, refetchOnWindowFocus: true, refetchOnReconnect: true },
     mutations: { retry: 0 },

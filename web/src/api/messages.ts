@@ -1,5 +1,5 @@
 import { requestData, request } from "./client";
-import type { Message, MessageListParams, MessagePage } from "./types";
+import type { Message, MessageListParams, MessagePage, PageMeta } from "./types";
 
 export function listMessages(params: MessageListParams): Promise<MessagePage> {
   return request<MessagePage>("/api/v1/messages", { query: params as Record<string, string | number | boolean | undefined> });
@@ -20,4 +20,33 @@ export function updateMessage(id: string, input: UpdateMessageInput): Promise<Me
 
 export function deleteMessage(id: string): Promise<void> {
   return request<void>(`/api/v1/messages/${id}`, { method: "DELETE", empty: true });
+}
+
+/* --------------------------------- replies -------------------------------- */
+
+export interface Reply {
+  id: string;
+  message_id: string;
+  author_kind: "agent" | "user";
+  author_label: string;
+  body: string;
+  created_at: string;
+}
+
+export interface ReplyPage {
+  data: Reply[];
+  meta: PageMeta;
+}
+
+export function listReplies(messageId: string, cursor?: string): Promise<ReplyPage> {
+  return request<ReplyPage>(`/api/v1/messages/${messageId}/replies`, {
+    query: cursor ? { cursor } : undefined,
+  });
+}
+
+export function createReply(messageId: string, body: string): Promise<Reply> {
+  return requestData<Reply>(`/api/v1/messages/${messageId}/replies`, {
+    method: "POST",
+    body: { body },
+  });
 }

@@ -19,7 +19,7 @@ type WebhookConfig struct {
 	Headers    map[string]string `json:"headers"`
 }
 
-func SendWebhook(ctx context.Context, configJSON []byte, title, body, priority, channel string, messagePayload map[string]any) error {
+func SendWebhook(ctx context.Context, configJSON []byte, messageID, title, body, priority, channel string, messagePayload map[string]any) error {
 	var cfg WebhookConfig
 	if err := json.Unmarshal(configJSON, &cfg); err != nil {
 		return fmt.Errorf("invalid webhook config: %w", err)
@@ -41,6 +41,7 @@ func SendWebhook(ctx context.Context, configJSON []byte, title, body, priority, 
 		"event":     "message.created",
 		"timestamp": time.Now().UTC().Format(time.RFC3339),
 		"message": map[string]any{
+			"id":       messageID,
 			"title":    title,
 			"body":     body,
 			"priority": priority,

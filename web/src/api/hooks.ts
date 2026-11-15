@@ -1,10 +1,13 @@
 import { useMutation, useQuery, useInfiniteQuery, useQueryClient, type UseMutationResult, type QueryClient } from "@tanstack/react-query";
 import { getStats } from "@/api/stats";
 import {
+  createReply,
   deleteMessage,
   getMessage,
   listMessages,
+  listReplies,
   updateMessage,
+  type Reply,
   type UpdateMessageInput,
 } from "@/api/messages";
 import { createChannel, deleteChannel, getChannel, listChannels, updateChannel } from "@/api/channels";
@@ -64,6 +67,7 @@ export const queryKeys = {
   stats: ["stats"] as const,
   messages: (params: MessageListParams) => ["messages", params] as const,
   message: (id: string) => ["message", id] as const,
+  replies: (id: string) => ["message", id, "replies"] as const,
   channels: ["channels"] as const,
   channel: (id: string) => ["channel", id] as const,
   channelTokens: (id: string) => ["channel", id, "tokens"] as const,
@@ -152,6 +156,31 @@ export function useDeleteMessage(): UseMutationResult<void, Error, string> {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id) => deleteMessage(id),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["messages"] });
+      void qc.invalidateQueries({ queryKey: queryKeys.stats });
+    },
+  });
+}
+
+/* --------------------------------- replies -------------------------------- */
+
+/** Thread replies of one message, ascending; WS `message.replied` revalidates. */
+export function useReplies(messageId: string | null) {
+  return useInfiniteQuery({
+    queryKey: queryKeys.replies(messageId ?? ""),
+    queryFn: ({ pageParam }) => listReplies(messageId!, pageParam),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (lastPage) =>
+      lastPage.meta.has_more && lastPage.meta.next_cursor ? lastPage.meta.next_cursor : undefined,
+    enabled: !!messageId,
+  });
+}
+
+export function useCreateReply(): UseMutationResult<Reply, Error, { messageId: string; body: string }> {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ messageId, body }) => createReply(messageId, body),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["messages"] });
       void qc.invalidateQueries({ queryKey: queryKeys.stats });

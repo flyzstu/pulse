@@ -439,7 +439,7 @@ func testChannelDestination(db *pgxpool.Pool, w http.ResponseWriter, r *http.Req
 	case "ntfy":
 		err = push.SendNtfy(ctx, config, body.Title, body.Body, body.Priority, "test", "", nil)
 	case "webhook":
-		err = push.SendWebhook(ctx, config, body.Title, body.Body, body.Priority, "test", map[string]any{"test": true})
+		err = push.SendWebhook(ctx, config, uuid.Nil.String(), body.Title, body.Body, body.Priority, "test", map[string]any{"test": true})
 	default:
 		err = errors.New("unsupported destination type")
 	}

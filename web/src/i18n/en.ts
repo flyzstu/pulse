@@ -100,6 +100,11 @@ export const en = {
   "detail.notFoundDesc": "It may have been deleted. Pick another message from the list.",
   "detail.archivedBadge": "Archived",
   "detail.copyIdTitle": "Copy message ID",
+  "detail.replies": "Replies",
+  "detail.repliesMore": "Load earlier replies",
+  "detail.replyAgent": "Agent reply",
+  "detail.replyUser": "Your reply",
+  "detail.replyPlaceholder": "Reply… (Enter to send, Shift+Enter for a new line)",
 
   "payload.label": "Payload",
   "payload.jsonLines": "JSON · {n} lines",

@@ -287,7 +287,7 @@ func (w *Worker) processDeliveries(ctx context.Context) error {
 			case "ntfy":
 				resultErr = push.SendNtfy(ctx, item.DestinationConfig, item.Title, bodyStr, item.Priority, item.ChannelSlug, clickURL, item.MessagePayload)
 			case "webhook":
-				resultErr = push.SendWebhook(ctx, item.DestinationConfig, item.Title, bodyStr, item.Priority, item.ChannelSlug, item.MessagePayload)
+				resultErr = push.SendWebhook(ctx, item.DestinationConfig, item.MessageID.String(), item.Title, bodyStr, item.Priority, item.ChannelSlug, item.MessagePayload)
 			default:
 				resultErr = fmt.Errorf("unsupported destination type %q", item.DestinationType)
 			}

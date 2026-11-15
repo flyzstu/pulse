@@ -129,7 +129,7 @@ func TestSendWebhook(t *testing.T) {
 	}
 	cfgBytes, _ := json.Marshal(cfg)
 
-	err := SendWebhook(context.Background(), cfgBytes, "Task Done", "Worker finished", "normal", "tasks", map[string]any{"task_id": 42})
+	err := SendWebhook(context.Background(), cfgBytes, "0b5b2f5e-0d5c-4f0a-9f5e-1a2b3c4d5e6f", "Task Done", "Worker finished", "normal", "tasks", map[string]any{"task_id": 42})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -138,6 +138,12 @@ func TestSendWebhook(t *testing.T) {
 		t.Errorf("expected custom header secret_abc, got %s", customHeader)
 	}
 	msg, ok := receivedBody["message"].(map[string]any)
+	if !ok {
+		t.Fatalf("payload missing message object: %v", receivedBody)
+	}
+	if msg["id"] != "0b5b2f5e-0d5c-4f0a-9f5e-1a2b3c4d5e6f" {
+		t.Errorf("expected message id in payload, got %v", msg["id"])
+	}
 	if !ok || msg["title"] != "Task Done" {
 		t.Errorf("expected message.title Task Done, got %v", receivedBody)
 	}

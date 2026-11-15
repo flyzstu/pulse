@@ -1,13 +1,15 @@
 import { useEffect, useState } from "react";
-import { Archive, ArchiveRestore, BellOff, BellRing, ChevronLeft, Copy, Star, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, BellOff, BellRing, Bot, ChevronLeft, Copy, SendHorizontal, Star, Trash2, User } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import type { Message, Priority } from "@/api/types";
 import { formatDateTime } from "@/utils";
-import { useUpdateMessage, useDeleteMessage } from "@/api/hooks";
+import { useUpdateMessage, useDeleteMessage, useReplies, useCreateReply } from "@/api/hooks";
 import { useLocalPrefs } from "@/stores/settings";
 import { toast } from "@/stores/toasts";
 import { useT, type TKey } from "@/i18n";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/input";
 import { ConfirmDialog } from "@/components/ui/primitives";
 import { Markdown } from "@/components/messages/Markdown";
 import { PayloadViewer } from "@/components/messages/PayloadViewer";
@@ -167,10 +169,12 @@ export function MessageDetail({ message: listMessage, onBack, showBack }: Props)
             <PayloadViewer payload={message.payload} messageId={message.id} />
           </div>
         ) : null}
+        <ReplyThread messageId={message.id} />
         {markReadOnOpen && isUnread && (
           <AutoMarkRead messageId={message.id} onMark={() => patch({ status: "read" })} />
         )}
       </div>
+      <ReplyComposer messageId={message.id} />
 
       <ConfirmDialog
         open={confirmDelete}
@@ -201,6 +205,111 @@ function AutoMarkRead({ messageId, onMark }: { messageId: string; onMark: () => 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [messageId]);
   return null;
+}
+
+/** Ascending thread under the message; `message.replied` WS events revalidate. */
+function ReplyThread({ messageId }: { messageId: string }) {
+  const t = useT();
+  const timeFormat = useLocalPrefs((s) => s.timeFormat);
+  const replies = useReplies(messageId);
+  const pages = replies.data?.pages ?? [];
+  const total = pages.reduce((n, page) => n + page.data.length, 0);
+
+  if (total === 0 && !replies.isLoading) return null;
+
+  return (
+    <div className="mt-6 border-t border-line pt-4">
+      <h2 className="text-[12.5px] font-medium uppercase tracking-wide text-ink-tertiary">
+        {t("detail.replies")} ({total})
+      </h2>
+      <ul className="mt-3 space-y-3">
+        {pages.flatMap((page) => page.data).map((reply) => (
+          <li key={reply.id} className="flex gap-2.5">
+            <span
+              className={cn(
+                "mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold uppercase",
+                reply.author_kind === "agent"
+                  ? "bg-accent/15 text-accent"
+                  : "bg-hover text-ink-secondary",
+              )}
+              title={reply.author_kind === "agent" ? t("detail.replyAgent") : t("detail.replyUser")}
+            >
+              {reply.author_kind === "agent" ? <Bot className="size-3.5" /> : <User className="size-3.5" />}
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-baseline gap-2">
+                <span className="truncate text-[12.5px] font-medium text-ink">{reply.author_label}</span>
+                <span className="whitespace-nowrap text-[11px] text-ink-tertiary">
+                  {formatDateTime(reply.created_at, timeFormat)}
+                </span>
+              </div>
+              <p className="mt-0.5 whitespace-pre-wrap break-words text-[13.5px] leading-relaxed text-ink-secondary">
+                {reply.body}
+              </p>
+            </div>
+          </li>
+        ))}
+      </ul>
+      {replies.hasNextPage && (
+        <button
+          onClick={() => void replies.fetchNextPage()}
+          disabled={replies.isFetchingNextPage}
+          className="mt-3 text-[12.5px] font-medium text-accent hover:underline disabled:opacity-50"
+        >
+          {t("detail.repliesMore")}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** Bottom-anchored reply input; Enter sends, Shift+Enter is a newline. */
+function ReplyComposer({ messageId }: { messageId: string }) {
+  const t = useT();
+  const qc = useQueryClient();
+  const [draft, setDraft] = useState("");
+  const submit = useCreateReply();
+  const send = () => {
+    const body = draft.trim();
+    if (!body || submit.isPending) return;
+    submit.mutate(
+      { messageId, body },
+      {
+        onSuccess: () => {
+          setDraft("");
+          void qc.invalidateQueries({ queryKey: ["message", messageId, "replies"] });
+        },
+        onError: () => toast(t("toast.actionFailed"), { tone: "error" }),
+      },
+    );
+  };
+  return (
+    <div className="border-t border-line px-4 py-3 md:px-6">
+      <div className="flex items-end gap-2">
+        <Textarea
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              send();
+            }
+          }}
+          placeholder={t("detail.replyPlaceholder")}
+          rows={1}
+          className="max-h-40 min-h-9 flex-1 resize-none"
+        />
+        <Button
+          variant="primary"
+          disabled={!draft.trim() || submit.isPending}
+          onClick={send}
+          className="shrink-0"
+        >
+          <SendHorizontal className="size-4" />
+        </Button>
+      </div>
+    </div>
+  );
 }
 
 function IconButton({

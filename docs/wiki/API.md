@@ -138,6 +138,14 @@ curl -X POST https://pulse.example.com/api/v1/messages \
 
 列表排序恒为 `created_at DESC, id DESC`；cursor 不透明，换筛选必须重置分页。
 
+### 3.3 回复（v2.1）
+
+- `POST /api/v1/messages/{id}/replies`：body 1–20000 字符。双轨认证：频道 Bearer token → `author_kind=agent`；session → `author_kind=user`（需 CSRF）。回复不扇出到任何目的地/推送，不进收件箱。
+- `GET /api/v1/messages/{id}/replies`：`limit`(1–200，默认 50) + 不透明 `cursor`，按 `created_at ASC, id ASC`。
+- `Message` 新增只读 `reply_count`；事件流新增 `message.replied`（aggregate=父消息）。
+- Agent 回复会把 `read` 父消息翻回 `unread`；父消息软删除后回复级联删除、接口 404。
+- 智能体对接完整指南见 [`AGENT-REPLY-PLUGIN.md`](AGENT-REPLY-PLUGIN.md)。
+
 ---
 
 ## 四、设备与 Web Push
@@ -185,7 +193,7 @@ curl -X POST https://pulse.example.com/api/v1/messages \
 
 ### 5.3 事件类型
 
-`message.created/updated/read/unread/starred/unstarred/archived/restored/deleted`、`device.updated`、`delivery.updated`。`source.*` 仅为历史回放保留，v2.0 不再产生。
+`message.created/updated/read/unread/starred/unstarred/archived/restored/deleted`、`message.replied`（v2.1，aggregate=父消息）、`device.updated`、`delivery.updated`。`source.*` 仅为历史回放保留，v2.0 不再产生。
 
 ---
 

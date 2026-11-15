@@ -274,3 +274,34 @@ func hexString(value []byte) string {
 	}
 	return string(encoded)
 }
+
+func (r *testRig) replyWithToken(apiKey string, parent string, body string) (int, map[string]any, []byte) {
+	r.t.Helper()
+	req, _ := http.NewRequest(http.MethodPost, r.server.URL+"/api/v1/messages/"+string(parent)+"/replies", bytes.NewBufferString(body))
+	req.Header.Set("Authorization", "Bearer "+apiKey)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		r.t.Fatalf("reply: %v", err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	var decoded map[string]any
+	_ = json.Unmarshal(raw, &decoded)
+	return resp.StatusCode, decoded, raw
+}
+
+func (r *testRig) replyListWithToken(apiKey string, parent string, query string) (int, map[string]any, []byte) {
+	r.t.Helper()
+	req, _ := http.NewRequest(http.MethodGet, r.server.URL+"/api/v1/messages/"+string(parent)+"/replies?"+query, nil)
+	req.Header.Set("Authorization", "Bearer "+apiKey)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		r.t.Fatalf("reply list: %v", err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	var decoded map[string]any
+	_ = json.Unmarshal(raw, &decoded)
+	return resp.StatusCode, decoded, raw
+}

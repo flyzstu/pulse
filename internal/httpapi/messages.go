@@ -30,6 +30,7 @@ type message struct {
 	Status     string         `json:"status"`
 	Starred    bool           `json:"starred"`
 	DedupKey   *string        `json:"dedup_key"`
+	ReplyCount int64          `json:"reply_count"`
 	Payload    map[string]any `json:"payload"`
 	CreatedAt  time.Time      `json:"created_at"`
 	ReadAt     *time.Time     `json:"read_at"`
@@ -240,7 +241,7 @@ func listMessages(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 		}
 		before, beforeID = payload.CreatedAt, payload.ID
 	}
-	query := `SELECT m.id,m.title,m.body,m.token_id,m.source_label,c.slug,m.priority,m.status,m.starred,m.dedup_key,m.payload,m.created_at,m.read_at,m.archived_at FROM messages m JOIN channels c ON c.id=m.channel_id WHERE m.deleted_at IS NULL`
+	query := `SELECT m.id,m.title,m.body,m.token_id,m.source_label,c.slug,m.priority,m.status,m.starred,m.dedup_key,(SELECT count(*) FROM message_replies r WHERE r.message_id=m.id),m.payload,m.created_at,m.read_at,m.archived_at FROM messages m JOIN channels c ON c.id=m.channel_id WHERE m.deleted_at IS NULL`
 	args := []any{}
 	add := func(condition string, value any) {
 		args = append(args, value)
@@ -480,12 +481,12 @@ type messageQuerier interface {
 
 func loadMessageQuery(r *http.Request, q messageQuerier, id uuid.UUID) (message, error) {
 	var item message
-	err := scanMessage(q.QueryRow(r.Context(), `SELECT m.id,m.title,m.body,m.token_id,m.source_label,c.slug,m.priority,m.status,m.starred,m.dedup_key,m.payload,m.created_at,m.read_at,m.archived_at FROM messages m JOIN channels c ON c.id=m.channel_id WHERE m.id=$1 AND m.deleted_at IS NULL`, id), &item)
+	err := scanMessage(q.QueryRow(r.Context(), `SELECT m.id,m.title,m.body,m.token_id,m.source_label,c.slug,m.priority,m.status,m.starred,m.dedup_key,(SELECT count(*) FROM message_replies r WHERE r.message_id=m.id),m.payload,m.created_at,m.read_at,m.archived_at FROM messages m JOIN channels c ON c.id=m.channel_id WHERE m.id=$1 AND m.deleted_at IS NULL`, id), &item)
 	return item, err
 }
 func scanMessage(row pgx.Row, item *message) error {
 	var payload []byte
-	err := row.Scan(&item.ID, &item.Title, &item.Body, &item.Source.ID, &item.Source.Name, &item.Channel, &item.Priority, &item.Status, &item.Starred, &item.DedupKey, &payload, &item.CreatedAt, &item.ReadAt, &item.ArchivedAt)
+	err := row.Scan(&item.ID, &item.Title, &item.Body, &item.Source.ID, &item.Source.Name, &item.Channel, &item.Priority, &item.Status, &item.Starred, &item.DedupKey, &item.ReplyCount, &payload, &item.CreatedAt, &item.ReadAt, &item.ArchivedAt)
 	if err != nil {
 		return err
 	}

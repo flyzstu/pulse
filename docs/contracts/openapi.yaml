@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Pulse Personal Notification Hub API
-  version: 2.0.0
+  version: 2.1.0
   summary: Single-user personal notification hub API
   description: |
     Pulse is a single-user notification hub. Message state is global across all
@@ -316,6 +316,79 @@ paths:
       description: Deleted messages are excluded from normal list and event replay APIs.
       responses:
         '204': {description: Message soft-deleted}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/messages/{message_id}/replies:
+    parameters:
+      - name: message_id
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/UUID'}
+    post:
+      tags: [Messages]
+      operationId: createReply
+      summary: Reply to a message
+      description: |
+        v2.1. Accepts EITHER a channel Bearer token (author_kind=agent,
+        author_label is the token label snapshot) OR a dashboard session
+        (author_kind=user; session writes require the standard double-submit
+        CSRF headers). Replies never fan out to delivery destinations or Web
+        Push and never appear in the inbox list. An agent reply flips a read
+        parent back to unread so the thread resurfaces. Emits a
+        `message.replied` event with aggregate = the parent message.
+      security:
+        - ChannelToken: []
+        - DashboardSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateReplyRequest'}
+      responses:
+        '201':
+          description: Reply created
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/DataResponse'}
+                  - type: object
+                    properties:
+                      data: {$ref: '#/components/schemas/Reply'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+    get:
+      tags: [Messages]
+      operationId: listReplies
+      summary: List replies of a message
+      description: |
+        v2.1. Same authentication as createReply. Stable order is
+        created_at ASC, id ASC; opaque cursor; unknown or soft-deleted parent
+        returns 404.
+      security:
+        - ChannelToken: []
+        - DashboardSession: []
+      parameters:
+        - {$ref: '#/components/parameters/Limit'}
+        - name: cursor
+          in: query
+          schema: {type: string}
+      responses:
+        '200':
+          description: Reply page
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/ListResponse'}
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: {$ref: '#/components/schemas/Reply'}
+        '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '404': {$ref: '#/components/responses/NotFound'}
   /api/v1/channels:
@@ -1071,7 +1144,7 @@ components:
         name: {type: string}
     Message:
       type: object
-      required: [id, title, source, channel, priority, status, starred, created_at]
+      required: [id, title, source, channel, priority, status, starred, reply_count, created_at]
       properties:
         id: {$ref: '#/components/schemas/UUID'}
         title: {type: string, minLength: 1, maxLength: 200}
@@ -1082,10 +1155,30 @@ components:
         status: {$ref: '#/components/schemas/MessageStatus'}
         starred: {type: boolean}
         dedup_key: {type: [string, 'null'], maxLength: 256}
+        reply_count:
+          type: integer
+          minimum: 0
+          description: v2.1. Number of replies in the thread.
         payload: {type: object, additionalProperties: true}
         created_at: {type: string, format: date-time}
         read_at: {type: [string, 'null'], format: date-time}
         archived_at: {type: [string, 'null'], format: date-time}
+    Reply:
+      type: object
+      required: [id, message_id, author_kind, author_label, body, created_at]
+      properties:
+        id: {$ref: '#/components/schemas/UUID'}
+        message_id: {$ref: '#/components/schemas/UUID'}
+        author_kind: {type: string, enum: [agent, user]}
+        author_label: {type: string, maxLength: 100}
+        body: {type: string, minLength: 1, maxLength: 20000}
+        created_at: {type: string, format: date-time}
+    CreateReplyRequest:
+      type: object
+      additionalProperties: false
+      required: [body]
+      properties:
+        body: {type: string, minLength: 1, maxLength: 20000}
     CreateMessageRequest:
       type: object
       additionalProperties: false

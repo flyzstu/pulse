@@ -2,10 +2,10 @@
 
 ## Files
 
-- `openapi.yaml`: REST API contract (OpenAPI 3.1.0, v2.0)
+- `openapi.yaml`: REST API contract (OpenAPI 3.1.0, v2.1.0)
 - `websocket-v1.schema.json`: JSON Schema 2020-12 for client/server WebSocket frames
 - `push-payload-v1.schema.json`: Web Push payload
-- `AMENDMENTS-v1.2.md` / `AMENDMENTS-v2.0.md`: 修订记录
+- `AMENDMENTS-v1.2.md` / `AMENDMENTS-v2.0.md` / `AMENDMENTS-v2.1.md`: 修订记录
 
 ## Frozen v1 decisions
 
@@ -29,6 +29,13 @@
 - **定向 = 专用频道**：删除 `devices` 请求字段与 `target_devices`。
 - **目的地 config 只写敏感值**：API 返回 `"***"`，PATCH 合并语义。
 - 删除来源与 `/sources*`、`/devices/{id}/subscriptions`、`user_settings.push_enabled`。
+
+## Frozen v2.1 decisions
+
+- **消息回复**：`message_replies` 独立表；回复不扇出、不进收件箱。
+- **双轨认证**：replies 端点自带认证（Bearer token → agent / session → user），Bearer 优先。
+- Agent 回复将 read 父消息翻回 unread；`message.replied` 事件驱动 WS 缓存失效。
+- `Message.reply_count` 只读计数；webhook payload 新增 `message.id`。
 
 ## Protocol rules
 

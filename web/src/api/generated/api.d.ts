@@ -135,6 +135,40 @@ export interface paths {
         patch: operations["updateMessage"];
         trace?: never;
     };
+    "/api/v1/messages/{message_id}/replies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                message_id: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List replies of a message
+         * @description v2.1. Same authentication as createReply. Stable order is
+         *     created_at ASC, id ASC; opaque cursor; unknown or soft-deleted parent
+         *     returns 404.
+         */
+        get: operations["listReplies"];
+        put?: never;
+        /**
+         * Reply to a message
+         * @description v2.1. Accepts EITHER a channel Bearer token (author_kind=agent,
+         *     author_label is the token label snapshot) OR a dashboard session
+         *     (author_kind=user; session writes require the standard double-submit
+         *     CSRF headers). Replies never fan out to delivery destinations or Web
+         *     Push and never appear in the inbox list. An agent reply flips a read
+         *     parent back to unread so the thread resurfaces. Emits a
+         *     `message.replied` event with aggregate = the parent message.
+         */
+        post: operations["createReply"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/channels": {
         parameters: {
             query?: never;
@@ -566,6 +600,8 @@ export interface components {
             status: components["schemas"]["MessageStatus"];
             starred: boolean;
             dedup_key?: string | null;
+            /** @description v2.1. Number of replies in the thread. */
+            reply_count: number;
             payload?: {
                 [key: string]: unknown;
             };
@@ -575,6 +611,19 @@ export interface components {
             read_at?: string | null;
             /** Format: date-time */
             archived_at?: string | null;
+        };
+        Reply: {
+            id: components["schemas"]["UUID"];
+            message_id: components["schemas"]["UUID"];
+            /** @enum {string} */
+            author_kind: "agent" | "user";
+            author_label: string;
+            body: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        CreateReplyRequest: {
+            body: string;
         };
         CreateMessageRequest: {
             title: string;
@@ -1117,6 +1166,68 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    listReplies: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["Limit"];
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                message_id: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Reply page */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListResponse"] & {
+                        data?: components["schemas"]["Reply"][];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    createReply: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                message_id: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateReplyRequest"];
+            };
+        };
+        responses: {
+            /** @description Reply created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataResponse"] & {
+                        data?: components["schemas"]["Reply"];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
             422: components["responses"]["Unprocessable"];
         };
     };

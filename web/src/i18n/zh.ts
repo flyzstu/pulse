@@ -98,6 +98,11 @@ export const zh: Record<TKey, string> = {
   "detail.notFoundDesc": "它可能已被删除，请从列表中选择其他消息。",
   "detail.archivedBadge": "已归档",
   "detail.copyIdTitle": "复制消息 ID",
+  "detail.replies": "回复",
+  "detail.repliesMore": "加载更早回复",
+  "detail.replyAgent": "智能体回复",
+  "detail.replyUser": "我的回复",
+  "detail.replyPlaceholder": "回复…（Enter 发送，Shift+Enter 换行）",
 
   "payload.label": "数据负载",
   "payload.jsonLines": "JSON · {n} 行",
