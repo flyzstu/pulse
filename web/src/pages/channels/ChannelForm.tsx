@@ -174,15 +174,15 @@ export function ChannelForm({
             </Field>
             {pushScope === "selected" && (
               <div className="space-y-1.5">
-                <div className="text-[12px] text-ink-secondary">{t("ch.pushDevices")}</div>
+                <div className="text-sm text-ink-secondary">{t("ch.pushDevices")}</div>
                 {devices.length === 0 ? (
-                  <p className="text-[12px] text-ink-tertiary">{t("ch.pushNoDevicesRegistered")}</p>
+                  <p className="text-sm text-ink-tertiary">{t("ch.pushNoDevicesRegistered")}</p>
                 ) : (
                   <div className="grid gap-1.5 sm:grid-cols-2">
                     {devices.map((device) => (
                       <label
                         key={device.id}
-                        className="flex cursor-pointer items-center gap-2 rounded-md border border-line px-2.5 py-2 text-[12.5px] hover:bg-surface-muted"
+                        className="flex cursor-pointer items-center gap-2 rounded-md border border-line px-2.5 py-2 text-sm hover:bg-surface-muted"
                       >
                         <input
                           type="checkbox"
@@ -190,7 +190,7 @@ export function ChannelForm({
                           onChange={() => toggleDevice(device.id)}
                         />
                         <span className="min-w-0 flex-1 truncate">{device.name}</span>
-                        <code className="text-[11px] text-ink-tertiary">{device.identifier}</code>
+                        <code className="text-xs text-ink-tertiary">{device.identifier}</code>
                       </label>
                     ))}
                   </div>
@@ -220,13 +220,13 @@ export function ChannelForm({
             }
           >
             {destinations.length === 0 ? (
-              <p className="py-2 text-[12.5px] text-ink-tertiary">{t("ch.destinationsEmpty")}</p>
+              <p className="py-2 text-sm text-ink-tertiary">{t("ch.destinationsEmpty")}</p>
             ) : (
               <div className="space-y-4">
                 {destinations.map((draft, index) => (
                   <div key={draft.key} className="rounded-lg border border-line p-3">
                     <div className="mb-2 flex items-center justify-between">
-                      <span className="text-[12px] font-medium text-ink-secondary">
+                      <span className="text-sm font-medium text-ink-secondary">
                         {t(`dest.type.${draft.type}` as never)}
                       </span>
                       <Button
@@ -275,7 +275,7 @@ export function ChannelForm({
           </SectionCard>
         )}
 
-        {error && <p className="text-[12.5px] text-danger">{error}</p>}
+        {error && <p className="text-sm text-danger">{error}</p>}
 
         <div className="flex justify-end gap-2 pt-2">
           <Button type="button" variant="subtle" onClick={() => onOpenChange(false)}>

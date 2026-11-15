@@ -40,7 +40,7 @@ export function OverviewPage() {
         {statsTiles.map((s) => (
           <div key={s.label} className="rounded-xl border border-line bg-surface p-4 shadow-card">
             <div className="text-[22px] font-semibold tabular-nums leading-none text-ink">{s.value}</div>
-            <div className="mt-1.5 text-[12px] text-ink-secondary">{s.label}</div>
+            <div className="mt-1.5 text-sm text-ink-secondary">{s.label}</div>
           </div>
         ))}
       </div>
@@ -62,7 +62,7 @@ export function OverviewPage() {
         </SectionCard>
 
         <SectionCard title="Web Push">
-          <div className="space-y-2 text-[13px]">
+          <div className="space-y-2 text-base">
             <p className="text-ink-secondary">
               {capability.supported
                 ? capability.pushAvailable
@@ -105,7 +105,7 @@ export function OverviewPage() {
                 )}
               </li>
             </ul>
-            <Link to="/settings" className="inline-flex items-center gap-1 text-[13px] font-medium text-brand hover:underline">
+            <Link to="/settings" className="inline-flex items-center gap-1 text-base font-medium text-brand hover:underline">
               {t("ov.manage")} <ArrowRight className="size-3.5" />
             </Link>
           </div>
@@ -116,7 +116,7 @@ export function OverviewPage() {
         title={t("ov.recent")}
         className="mt-3"
         action={
-          <Link to="/inbox" className="text-[12.5px] font-medium text-brand hover:underline">
+          <Link to="/inbox" className="text-sm font-medium text-brand hover:underline">
             {t("ov.openInbox")}
           </Link>
         }
@@ -130,10 +130,10 @@ export function OverviewPage() {
                   <SourceAvatar source={m.source.name} />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
-                      <span className="min-w-0 flex-1 truncate text-[13.5px] font-medium text-ink">{m.title}</span>
-                      <span className="shrink-0 text-[11px] tabular-nums text-ink-tertiary">{timeAgo(m.created_at)}</span>
+                      <span className="min-w-0 flex-1 truncate text-base font-medium text-ink">{m.title}</span>
+                      <span className="shrink-0 text-xs tabular-nums text-ink-tertiary">{timeAgo(m.created_at)}</span>
                     </div>
-                    <div className="mt-0.5 flex items-center gap-2 text-[11.5px] text-ink-tertiary">
+                    <div className="mt-0.5 flex items-center gap-2 text-xs text-ink-tertiary">
                       <span className="truncate">{m.source.name}</span>
                       {m.status === "unread" && <Badge variant="brand">{t("ov.newBadge")}</Badge>}
                       {m.priority === "critical" && <Badge variant="critical">{t("priority.critical")}</Badge>}
@@ -146,7 +146,7 @@ export function OverviewPage() {
             );
           })}
           {recentMessages.length === 0 && !recent.isLoading && (
-            <li className="flex items-center gap-2 py-6 text-[13px] text-ink-tertiary">
+            <li className="flex items-center gap-2 py-6 text-base text-ink-tertiary">
               <Activity className="size-4" /> {t("ov.noActivity")}
             </li>
           )}
@@ -169,10 +169,10 @@ function StatusRow({ icon, label, value, tone, hint }: {
       <span className={`mt-0.5 ${color}`}>{icon}</span>
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
-          <span className="text-[13.5px] font-medium text-ink">{label}</span>
-          <span className={`text-[12.5px] font-medium ${color}`}>{value}</span>
+          <span className="text-base font-medium text-ink">{label}</span>
+          <span className={`text-sm font-medium ${color}`}>{value}</span>
         </div>
-        {hint ? <p className="mt-0.5 text-[12px] text-ink-tertiary">{hint}</p> : null}
+        {hint ? <p className="mt-0.5 text-sm text-ink-tertiary">{hint}</p> : null}
       </div>
     </div>
   );

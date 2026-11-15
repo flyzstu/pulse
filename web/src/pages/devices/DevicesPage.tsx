@@ -85,7 +85,7 @@ export function DevicesPage() {
 
       <SectionCard title={t("dev.others", { n: others.length })} className="mt-3">
         {devices.isLoading ? (
-          <p className="py-6 text-center text-[13px] text-ink-tertiary">{t("list.loadingMore")}</p>
+          <p className="py-6 text-center text-base text-ink-tertiary">{t("list.loadingMore")}</p>
         ) : devices.isError ? (
           <EmptyState icon={<MonitorSmartphone />} title={t("list.loadFailed")} />
         ) : others.length === 0 ? (
@@ -160,8 +160,8 @@ function DeviceRow({
       </span>
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[14px] font-semibold text-ink">{device.name}</span>
-          <code className="rounded bg-surface-muted px-1.5 py-0.5 font-mono text-[11px] text-ink-secondary">
+          <span className="text-base font-semibold text-ink">{device.name}</span>
+          <code className="rounded bg-surface-muted px-1.5 py-0.5 font-mono text-xs text-ink-secondary">
             {device.identifier}
           </code>
           <Badge>{t(`dev.platform.${device.platform}` as never)}</Badge>
@@ -172,7 +172,7 @@ function DeviceRow({
             <Badge variant="neutral">{t("dev.badgeNone")}</Badge>
           )}
         </div>
-        <div className="mt-0.5 text-[12px] text-ink-tertiary">
+        <div className="mt-0.5 text-sm text-ink-tertiary">
           {t("dev.lastSeen", { s: device.last_seen_at ? timeAgo(device.last_seen_at) : t("common.never") })}
         </div>
       </div>

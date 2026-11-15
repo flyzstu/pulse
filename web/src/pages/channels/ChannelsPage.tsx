@@ -57,7 +57,7 @@ export function ChannelsPage() {
           {(channels.data ?? []).map((channel) => (
             <SectionCard key={channel.id}>
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[14px] font-semibold text-ink">{channel.name}</span>
+                <span className="text-base font-semibold text-ink">{channel.name}</span>
                 <Badge>{channel.slug}</Badge>
                 <Badge variant={channel.push_enabled ? "success" : "neutral"}>
                   {channel.push_enabled ? t("ch.pushOn") : t("ch.pushOff")}
@@ -67,12 +67,12 @@ export function ChannelsPage() {
                 </Badge>
                 <Badge variant="neutral">{t("ch.tokenCount", { n: channel.token_count ?? 0 })}</Badge>
                 <Badge variant="neutral">{t("ch.destCount", { n: channel.destination_count ?? 0 })}</Badge>
-                <span className="ml-auto text-[11px] text-ink-tertiary">
+                <span className="ml-auto text-xs text-ink-tertiary">
                   {timeAgo(channel.created_at)}
                 </span>
               </div>
               {channel.description && (
-                <p className="mt-1 text-[12.5px] text-ink-secondary">{channel.description}</p>
+                <p className="mt-1 text-sm text-ink-secondary">{channel.description}</p>
               )}
               <div className="mt-3 flex flex-wrap items-center gap-1">
                 <Button variant="ghost" size="sm" onClick={() => setDetailId(channel.id)}>

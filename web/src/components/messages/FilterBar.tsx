@@ -21,7 +21,7 @@ export function FilterBar({ onClear }: { onClear?: () => void }) {
         aria-label={t("filter.byChannel")}
         value={channel}
         onChange={(e) => setFilters({ channel: e.target.value })}
-        className="h-7 w-auto min-w-0 flex-1 rounded-md border-line bg-surface-muted px-2 text-[12px]"
+        className="h-9 w-auto min-w-0 flex-1 rounded-md border-line bg-surface-muted px-2 text-sm"
       >
         <option value="all">{t("filter.allChannels")}</option>
         {channels.map((c) => (
@@ -34,7 +34,7 @@ export function FilterBar({ onClear }: { onClear?: () => void }) {
         aria-label={t("filter.byPriority")}
         value={priority}
         onChange={(e) => setFilters({ priority: e.target.value })}
-        className="h-7 w-auto min-w-0 flex-1 rounded-md border-line bg-surface-muted px-2 text-[12px]"
+        className="h-9 w-auto min-w-0 flex-1 rounded-md border-line bg-surface-muted px-2 text-sm"
       >
         <option value="all">{t("filter.allPriorities")}</option>
         <option value="critical">{t("priority.critical")}</option>
@@ -67,7 +67,7 @@ export function SearchInput({ autoFocus }: { autoFocus?: boolean }) {
         placeholder={t("list.searchPlaceholder")}
         aria-label={t("list.searchPlaceholder")}
         maxLength={200}
-        className="h-8 w-full rounded-md border border-line-strong bg-surface-muted pl-8 pr-8 text-[13px] text-ink placeholder:text-ink-tertiary focus:border-brand focus:bg-surface focus:outline-none focus:ring-2 focus:ring-brand/20"
+        className="h-8 w-full rounded-md border border-line-strong bg-surface-muted pl-8 pr-8 text-base text-ink placeholder:text-ink-tertiary focus:border-brand focus:bg-surface focus:outline-none focus:ring-2 focus:ring-brand/20"
       />
       {search && (
         <button

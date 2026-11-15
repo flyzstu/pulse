@@ -123,7 +123,7 @@ export function ChannelDetail({
           <div className="max-h-[75vh] space-y-4 overflow-y-auto pr-1">
             <div className="flex flex-wrap items-center gap-2">
               {channel.description && (
-                <p className="w-full text-[12.5px] text-ink-secondary">{channel.description}</p>
+                <p className="w-full text-sm text-ink-secondary">{channel.description}</p>
               )}
               <Badge variant={channel.push_enabled ? "success" : "neutral"}>
                 {channel.push_enabled ? t("ch.pushOn") : t("ch.pushOff")}
@@ -145,7 +145,7 @@ export function ChannelDetail({
               {destinations.isLoading ? (
                 <Spinner />
               ) : (destinations.data ?? []).length === 0 ? (
-                <p className="py-2 text-[12.5px] text-ink-tertiary">{t("ch.destinationsEmpty")}</p>
+                <p className="py-2 text-sm text-ink-tertiary">{t("ch.destinationsEmpty")}</p>
               ) : (
                 <ul className="divide-y divide-line/70">
                   {(destinations.data ?? []).map((destination) => (
@@ -153,10 +153,10 @@ export function ChannelDetail({
                       <Badge variant={destination.enabled ? "brand" : "neutral"}>
                         {t(`dest.type.${destination.type}` as never)}
                       </Badge>
-                      <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink">
+                      <span className="min-w-0 flex-1 truncate text-base font-medium text-ink">
                         {destination.name}
                       </span>
-                      <span className="text-[11.5px] text-ink-tertiary">
+                      <span className="text-xs text-ink-tertiary">
                         {t("ch.destMinPriorityShort", { p: t(`priority.${destination.min_priority}` as never) })}
                       </span>
                       <Button
@@ -200,7 +200,7 @@ export function ChannelDetail({
             </SectionCard>
 
             <SectionCard title={t("ch.push")}>
-              <div className="space-y-2 text-[12.5px] text-ink-secondary">
+              <div className="space-y-2 text-sm text-ink-secondary">
                 <div className="flex items-center gap-2">
                   <span>{t("ch.pushEnabled")}</span>
                   <Badge variant={channel.push_enabled ? "success" : "neutral"}>
@@ -235,20 +235,20 @@ export function ChannelDetail({
                 {tokens.isLoading ? (
                   <Spinner />
                 ) : (tokens.data ?? []).length === 0 ? (
-                  <p className="text-[12.5px] text-ink-tertiary">{t("ch.tokensEmpty")}</p>
+                  <p className="text-sm text-ink-tertiary">{t("ch.tokensEmpty")}</p>
                 ) : (
                   <ul className="divide-y divide-line/70">
                     {(tokens.data ?? []).map((token) => (
                       <li key={token.id} className="flex flex-wrap items-center gap-2 py-2.5">
-                        <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink">
+                        <span className="min-w-0 flex-1 truncate text-base font-medium text-ink">
                           {token.label}
                         </span>
-                        <code className="text-[11px] text-ink-tertiary">{token.key_prefix}…</code>
+                        <code className="text-xs text-ink-tertiary">{token.key_prefix}…</code>
                         {token.revoked_at ? (
                           <Badge variant="neutral">{t("ch.tokenRevoked")}</Badge>
                         ) : (
                           <>
-                            <span className="text-[11.5px] text-ink-tertiary">
+                            <span className="text-xs text-ink-tertiary">
                               {token.last_used_at
                                 ? t("ch.tokenLastUsed", { s: new Date(token.last_used_at).toLocaleDateString() })
                                 : t("ch.tokenNeverUsed")}
@@ -342,9 +342,9 @@ function TokenReveal({ token, onClose }: { token: CreatedChannelToken | null; on
   return (
     <Modal open={!!token} onOpenChange={(v) => (v ? undefined : onClose())} title={t("ch.tokenKeyOnce")}>
       <div className="space-y-3">
-        <p className="text-[12.5px] text-ink-secondary">{t("ch.tokenKeyOnceDesc")}</p>
+        <p className="text-sm text-ink-secondary">{t("ch.tokenKeyOnceDesc")}</p>
         <div className="flex items-center gap-2 rounded-lg border border-line bg-surface-muted p-2">
-          <code className="min-w-0 flex-1 break-all text-[12px] text-ink">{token?.key}</code>
+          <code className="min-w-0 flex-1 break-all text-sm text-ink">{token?.key}</code>
           <Button
             variant="ghost"
             size="iconSm"

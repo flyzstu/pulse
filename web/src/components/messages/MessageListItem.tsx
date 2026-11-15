@@ -59,30 +59,30 @@ export const MessageListItem = memo(function MessageListItem({
           <span className="flex items-baseline gap-1.5">
             <span
               className={cn(
-                "min-w-0 flex-1 truncate text-[13.5px]",
+                "min-w-0 flex-1 truncate text-base",
                 unread ? "font-semibold text-ink" : "font-medium text-ink/90",
                 archived && "line-through decoration-line-strong",
               )}
             >
               {message.title}
             </span>
-            <span className="shrink-0 text-[11px] tabular-nums text-ink-tertiary">
+            <span className="shrink-0 text-xs tabular-nums text-ink-tertiary">
               {timeAgo(message.created_at)}
             </span>
           </span>
           {!compact && (
             <span className="mt-0.5 flex items-center gap-1.5">
-              <span className="min-w-0 flex-1 truncate text-[12.5px] leading-snug text-ink-secondary">
+              <span className="min-w-0 flex-1 truncate text-sm leading-snug text-ink-secondary">
                 {summaryOf(message.body)}
               </span>
             </span>
           )}
           <span className="mt-1 flex items-center gap-2">
-            <span className="truncate text-[11.5px] text-ink-tertiary">{message.source.name}</span>
-            <span className="text-[11px] text-ink-tertiary/70">·</span>
-            <span className="shrink-0 truncate text-[11px] text-ink-tertiary">{channelName}</span>
+            <span className="truncate text-xs text-ink-tertiary">{message.source.name}</span>
+            <span className="text-xs text-ink-tertiary/70">·</span>
+            <span className="shrink-0 truncate text-xs text-ink-tertiary">{channelName}</span>
             <span className="ml-auto flex shrink-0 items-center gap-1.5">
-              {archived && <span className="text-[10.5px] text-ink-tertiary">{t("detail.archivedBadge")}</span>}
+              {archived && <span className="text-[10px] text-ink-tertiary">{t("detail.archivedBadge")}</span>}
               {message.starred && <Star className="size-3 fill-warning text-warning" />}
               <PriorityDot
                 priority={message.priority}

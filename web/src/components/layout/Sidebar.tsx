@@ -70,8 +70,8 @@ export function Sidebar({ collapsed }: { collapsed: boolean }) {
         <PulseLogo className="size-7 shrink-0" />
         {!collapsed && (
           <div className="min-w-0">
-            <div className="text-[15px] font-semibold leading-tight text-ink">Pulse</div>
-            <div className="text-[11px] leading-tight text-ink-tertiary">{t("brand.tagline")}</div>
+            <div className="text-lg font-semibold leading-tight text-ink">Pulse</div>
+            <div className="text-xs leading-tight text-ink-tertiary">{t("brand.tagline")}</div>
           </div>
         )}
       </div>
@@ -86,14 +86,14 @@ export function Sidebar({ collapsed }: { collapsed: boolean }) {
         <ConnectionDot status={status} />
         {!collapsed && (
           <div className="min-w-0 flex-1">
-            <div className="text-[12px] font-medium text-ink-secondary">
+            <div className="text-sm font-medium text-ink-secondary">
               {status === "connected"
                 ? t("conn.live")
                 : status === "connecting"
                   ? t("conn.connecting")
                   : t("conn.offline")}
             </div>
-            {unread > 0 && <div className="text-[11px] text-ink-tertiary">{t("conn.unreadCount", { n: unread })}</div>}
+            {unread > 0 && <div className="text-xs text-ink-tertiary">{t("conn.unreadCount", { n: unread })}</div>}
           </div>
         )}
         <button
@@ -154,7 +154,7 @@ function NavGroup({
               to={item.to}
               title={collapsed ? item.label : undefined}
               className={cn(
-                "group flex h-8 items-center gap-2.5 rounded-md px-2.5 text-[13.5px] font-medium transition-colors duration-150",
+                "group flex h-8 items-center gap-2.5 rounded-md px-2.5 text-base font-medium transition-colors duration-150",
                 collapsed && "justify-center px-0",
                 active ? "bg-brand-soft text-brand" : "text-ink-secondary hover:bg-hover hover:text-ink",
               )}
@@ -165,7 +165,7 @@ function NavGroup({
               {!collapsed && item.badge !== undefined && item.badge > 0 && (
                 <span
                   className={cn(
-                    "min-w-5 rounded-full px-1.5 text-center text-[11px] font-semibold tabular-nums",
+                    "min-w-5 rounded-full px-1.5 text-center text-xs font-semibold tabular-nums",
                     active ? "bg-brand text-white" : "bg-surface-muted text-ink-secondary",
                   )}
                 >

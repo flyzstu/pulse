@@ -15,9 +15,9 @@ const buttonVariants = cva(
         subtle: "bg-surface-muted text-ink-secondary hover:text-ink hover:bg-active",
       },
       size: {
-        sm: "h-7 px-2.5 text-[12.5px]",
-        md: "h-9 px-3 text-[13.5px]",
-        lg: "h-11 px-4 text-[15px]",
+        sm: "h-7 px-2.5 text-sm",
+        md: "h-9 px-3 text-base",
+        lg: "h-11 px-4 text-lg",
         icon: "size-9",
         iconSm: "size-7",
       },

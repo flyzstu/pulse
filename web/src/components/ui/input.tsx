@@ -2,7 +2,7 @@ import { useEffect, type InputHTMLAttributes, type TextareaHTMLAttributes, type 
 import { cn } from "@/utils";
 
 const baseField =
-  "w-full rounded-md border border-line-strong bg-surface px-3 text-[13.5px] text-ink placeholder:text-ink-tertiary transition-colors focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/25 disabled:opacity-50";
+  "w-full rounded-md border border-line-strong bg-surface px-3 text-base text-ink placeholder:text-ink-tertiary transition-colors focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/25 disabled:opacity-50";
 
 export function Input({ className, ...props }: InputHTMLAttributes<HTMLInputElement>) {
   return <input className={cn(baseField, "h-9", className)} {...props} />;
@@ -29,7 +29,7 @@ export function Select({ className, ...props }: SelectHTMLAttributes<HTMLSelectE
 export function Label({ className, ...props }: LabelHTMLAttributes<HTMLLabelElement>) {
   return (
     <label
-      className={cn("mb-1.5 block text-[12.5px] font-medium text-ink-secondary", className)}
+      className={cn("mb-1.5 block text-sm font-medium text-ink-secondary", className)}
       {...props}
     />
   );

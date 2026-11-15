@@ -13,8 +13,8 @@ export function PageHeader({
   return (
     <div className="flex items-start justify-between gap-3 pb-1">
       <div>
-        <h1 className="text-[17px] font-semibold text-ink">{title}</h1>
-        {description ? <p className="mt-0.5 text-[13px] text-ink-secondary">{description}</p> : null}
+        <h1 className="text-xl font-semibold text-ink">{title}</h1>
+        {description ? <p className="mt-0.5 text-base text-ink-secondary">{description}</p> : null}
       </div>
       {action}
     </div>

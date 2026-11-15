@@ -78,18 +78,18 @@ export function PayloadViewer({ payload, messageId }: { payload: Record<string, 
       <header className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-3 py-2">
         <button
           onClick={() => setOpen((v) => !v)}
-          className="flex min-w-0 items-center gap-1.5 whitespace-nowrap text-[12.5px] font-medium text-ink-secondary hover:text-ink"
+          className="flex min-w-0 items-center gap-1.5 whitespace-nowrap text-sm font-medium text-ink-secondary hover:text-ink"
           aria-expanded={open}
         >
           <ChevronDown className={cn("size-3.5 transition-transform duration-150", !open && "-rotate-90")} />
           {open ? t("payload.label") : t("payload.show")}
           {open ? (
-            <span className="text-[11px] font-normal text-ink-tertiary">{t("payload.jsonLines", { n: lines })}</span>
+            <span className="text-xs font-normal text-ink-tertiary">{t("payload.jsonLines", { n: lines })}</span>
           ) : null}
         </button>
         <div className="flex min-w-0 items-center gap-1">
           <Button variant="ghost" size="sm" onClick={copyId} title={t("detail.copyIdTitle")} className="min-w-0">
-            <span className="max-w-32 truncate font-mono text-[11px]">{messageId}</span>
+            <span className="max-w-32 truncate font-mono text-xs">{messageId}</span>
           </Button>
           {open ? (
             <Button variant="ghost" size="sm" onClick={copy} aria-label={t("payload.copyJson")} className="shrink-0">
@@ -100,7 +100,7 @@ export function PayloadViewer({ payload, messageId }: { payload: Record<string, 
         </div>
       </header>
       {open && (
-        <pre className="payload-code max-h-72 overflow-auto border-t border-line px-3 py-2.5 font-mono text-[12px] leading-[1.55]">
+        <pre className="payload-code max-h-72 overflow-auto border-t border-line px-3 py-2.5 font-mono text-sm leading-[1.55]">
           <code>
             {tokens.map((tk, i) => (
               <span key={i} className={tk.cls}>

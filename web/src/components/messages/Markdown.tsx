@@ -4,7 +4,7 @@ import remarkGfm from "remark-gfm";
 /** Renders message bodies with quiet, document-like styling. */
 export function Markdown({ content }: { content: string }) {
   return (
-    <div className="md-body text-[14px] leading-relaxed text-ink">
+    <div className="md-body text-base leading-relaxed text-ink">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={{
@@ -13,7 +13,7 @@ export function Markdown({ content }: { content: string }) {
             const isBlock = /language-/.test(className ?? "");
             if (isBlock) {
               return (
-                <code className="block overflow-x-auto rounded-md border border-line bg-surface-muted px-3 py-2 font-mono text-[12.5px] text-ink" {...props}>
+                <code className="block overflow-x-auto rounded-md border border-line bg-surface-muted px-3 py-2 font-mono text-sm text-ink" {...props}>
                   {children}
                 </code>
               );
@@ -27,7 +27,7 @@ export function Markdown({ content }: { content: string }) {
           pre: ({ children }) => <>{children}</>,
           table: ({ children }) => (
             <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-[13px]" {...({} as object)}>
+              <table className="w-full border-collapse text-base" {...({} as object)}>
                 {children}
               </table>
             </div>

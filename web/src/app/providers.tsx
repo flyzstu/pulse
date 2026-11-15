@@ -83,7 +83,7 @@ function SessionGate() {
       window.location.assign(loginUrl);
       return (
         <div className="flex h-dvh items-center justify-center bg-bg">
-          <div className="flex items-center gap-2 text-[13.5px] text-ink-secondary">
+          <div className="flex items-center gap-2 text-base text-ink-secondary">
             <span className="inline-block size-5 animate-spin rounded-full border-2 border-line-strong border-t-brand" />
             {t("auth.checking")}
           </div>
@@ -98,10 +98,10 @@ function SessionGate() {
               <path d="M12 32h10l5-13 8 25 5-12h12" stroke="#fff" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
           </div>
-          <h1 className="text-[15px] font-semibold text-ink">
+          <h1 className="text-lg font-semibold text-ink">
             {unreachable ? t("auth.unreachableTitle") : t("auth.unauthenticatedTitle")}
           </h1>
-          <p className="mt-1.5 text-[13px] leading-relaxed text-ink-secondary">
+          <p className="mt-1.5 text-base leading-relaxed text-ink-secondary">
             {unreachable
               ? t("auth.unreachableDesc", { error: reachabilityError ?? "" })
               : authMode === "oidc"
@@ -112,14 +112,14 @@ function SessionGate() {
             {!unreachable && authMode === "oidc" && loginUrl && (
               <a
                 href={loginUrl}
-                className="inline-flex h-9 items-center rounded-md bg-brand px-4 text-[13.5px] font-medium text-white hover:bg-brand-strong"
+                className="inline-flex h-9 items-center rounded-md bg-brand px-4 text-base font-medium text-white hover:bg-brand-strong"
               >
                 {t("auth.ssoLogin")}
               </a>
             )}
             <button
               onClick={() => void check()}
-              className="inline-flex h-9 items-center rounded-md border border-line px-4 text-[13.5px] font-medium text-ink hover:bg-bg"
+              className="inline-flex h-9 items-center rounded-md border border-line px-4 text-base font-medium text-ink hover:bg-bg"
             >
               {t("common.retry")}
             </button>

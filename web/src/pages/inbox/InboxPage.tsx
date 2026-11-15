@@ -116,7 +116,7 @@ function DesktopInbox({
         ) : selectedIdResolved ? (
           <DetailFallback id={selectedIdResolved} />
         ) : (
-          <div className="flex h-full items-center justify-center px-6 text-center text-[13px] text-ink-tertiary">
+          <div className="flex h-full items-center justify-center px-6 text-center text-base text-ink-tertiary">
             {t("pane.selectHint")}
           </div>
         )}
@@ -144,8 +144,8 @@ function DetailFallback({ id }: { id: string }) {
   if (query.isError || !query.data) {
     return (
       <div className="flex h-full flex-col items-center justify-center px-6 text-center">
-        <p className="text-[14px] font-medium text-ink">{t("detail.notFound")}</p>
-        <p className="mt-1 max-w-64 text-[13px] text-ink-secondary">{t("detail.notFoundDesc")}</p>
+        <p className="text-base font-medium text-ink">{t("detail.notFound")}</p>
+        <p className="mt-1 max-w-64 text-base text-ink-secondary">{t("detail.notFoundDesc")}</p>
       </div>
     );
   }
@@ -173,8 +173,8 @@ function DetailRouteLoader({ id, onBack }: { id: string; onBack: () => void }) {
   if (query.isError || !query.data) {
     return (
       <div className="flex h-full flex-col items-center justify-center px-6 text-center">
-        <p className="text-[14px] font-medium text-ink">{t("detail.notFound")}</p>
-        <p className="mt-1 max-w-64 text-[13px] text-ink-secondary">{t("detail.notFoundDesc")}</p>
+        <p className="text-base font-medium text-ink">{t("detail.notFound")}</p>
+        <p className="mt-1 max-w-64 text-base text-ink-secondary">{t("detail.notFoundDesc")}</p>
         <Button variant="secondary" className="mt-4" onClick={onBack}>
           {t("detail.backToInbox")}
         </Button>
@@ -271,16 +271,16 @@ function MobileSearchOverlay({ open, onClose }: { open: boolean; onClose: () => 
               setSearch("");
               onClose();
             }}
-            className="h-9 shrink-0 rounded-full px-2 text-[14px] font-medium text-brand"
+            className="h-9 shrink-0 rounded-full px-2 text-base font-medium text-brand"
           >
             {t("common.cancel")}
           </button>
         </div>
         <div className="mt-1 min-h-0 overflow-y-auto pb-[calc(70px+env(safe-area-inset-bottom))]">
           {!search.trim() ? (
-            <p className="px-6 pt-12 text-center text-[13px] text-ink-tertiary">{t("mobile.searchHint")}</p>
+            <p className="px-6 pt-12 text-center text-base text-ink-tertiary">{t("mobile.searchHint")}</p>
           ) : !isFetching && results.length === 0 ? (
-            <p className="px-6 pt-12 text-center text-[13px] text-ink-tertiary">
+            <p className="px-6 pt-12 text-center text-base text-ink-tertiary">
               {t("mobile.noMatches", { q: search.trim() })}
             </p>
           ) : (
@@ -296,8 +296,8 @@ function MobileSearchOverlay({ open, onClose }: { open: boolean; onClose: () => 
                     }}
                   >
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[13.5px] font-medium text-ink">{m.title}</span>
-                      <span className="mt-0.5 block truncate text-[12px] text-ink-secondary">{m.source.name}</span>
+                      <span className="block truncate text-base font-medium text-ink">{m.title}</span>
+                      <span className="mt-0.5 block truncate text-sm text-ink-secondary">{m.source.name}</span>
                     </span>
                   </button>
                 </li>

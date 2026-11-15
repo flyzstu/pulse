@@ -105,6 +105,7 @@ export const en = {
   "detail.replyAgent": "Agent reply",
   "detail.replyUser": "Your reply",
   "detail.replyPlaceholder": "Reply… (Enter to send, Shift+Enter for a new line)",
+  "detail.replySend": "Send reply",
 
   "payload.label": "Payload",
   "payload.jsonLines": "JSON · {n} lines",

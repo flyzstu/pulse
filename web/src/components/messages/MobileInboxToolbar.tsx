@@ -37,7 +37,7 @@ export function MobileInboxToolbar({
             aria-selected={view === tab.id}
             onClick={() => setView(tab.id)}
             className={cn(
-              "shrink-0 rounded-full px-3 py-1.5 text-[13px] font-medium transition-colors duration-150",
+              "shrink-0 rounded-full px-3 py-2.5 text-base font-medium transition-colors duration-150",
               view === tab.id ? "bg-active text-ink" : "text-ink-secondary hover:bg-hover hover:text-ink",
             )}
           >
@@ -52,7 +52,7 @@ export function MobileInboxToolbar({
             useInbox.getState().clearFilters();
             useInbox.getState().setSearch("");
           }}
-          className="flex h-8 shrink-0 items-center gap-1 rounded-full px-2 text-[12px] font-medium text-brand"
+          className="flex h-11 shrink-0 items-center gap-1 rounded-full px-2.5 text-sm font-medium text-brand"
           aria-label={t("filter.clear")}
         >
           <X className="size-3.5" />
@@ -63,7 +63,7 @@ export function MobileInboxToolbar({
       <button
         onClick={onFilterOpen}
         className={cn(
-          "relative flex size-8 shrink-0 items-center justify-center rounded-full hover:bg-hover active:bg-active",
+          "relative flex size-11 shrink-0 items-center justify-center rounded-full hover:bg-hover active:bg-active",
           filterOpen || channelFilter !== "all" || priorityFilter !== "all"
             ? "text-brand"
             : "text-ink-secondary",

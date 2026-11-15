@@ -103,6 +103,7 @@ export const zh: Record<TKey, string> = {
   "detail.replyAgent": "智能体回复",
   "detail.replyUser": "我的回复",
   "detail.replyPlaceholder": "回复…（Enter 发送，Shift+Enter 换行）",
+  "detail.replySend": "发送回复",
 
   "payload.label": "数据负载",
   "payload.jsonLines": "JSON · {n} 行",

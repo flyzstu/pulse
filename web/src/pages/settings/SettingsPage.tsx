@@ -71,16 +71,16 @@ export function SettingsPage() {
       {/* ---------------------------- server settings ---------------------------- */}
       <div className="mt-4 space-y-3">
         <SectionCard title={t("set.serverSection")}>
-          <p className="mb-3 text-[12px] text-ink-tertiary">{t("set.serverNote")}</p>
+          <p className="mb-3 text-sm text-ink-tertiary">{t("set.serverNote")}</p>
 
           {settings.isLoading ? (
-            <p className="text-[13px] text-ink-tertiary">{t("list.loadingMore")}</p>
+            <p className="text-base text-ink-tertiary">{t("list.loadingMore")}</p>
           ) : settings.isError ? (
-            <p className="text-[13px] text-danger">{t("list.loadFailed")}</p>
+            <p className="text-base text-danger">{t("list.loadFailed")}</p>
           ) : settings.data ? (
             <div className="space-y-4">
               <div>
-                <p className="mb-1.5 text-[12.5px] font-medium text-ink-secondary">{t("set.theme")}</p>
+                <p className="mb-1.5 text-sm font-medium text-ink-secondary">{t("set.theme")}</p>
                 <Segmented<ThemeMode>
                   value={settings.data.theme}
                   onChange={(v) => patch({ theme: v })}
@@ -165,8 +165,8 @@ export function SettingsPage() {
             <div className="flex items-start gap-2.5">
               <Smartphone className={`mt-0.5 size-4 ${mySubscriptions > 0 ? "text-success" : "text-ink-tertiary"}`} />
               <div className="min-w-0 flex-1">
-                <p className="text-[13px] font-medium text-ink">{t("set.pushStatus")}</p>
-                <p className="mt-0.5 text-[12.5px] text-ink-secondary">
+                <p className="text-base font-medium text-ink">{t("set.pushStatus")}</p>
+                <p className="mt-0.5 text-sm text-ink-secondary">
                   {currentDevice === undefined && devices.isLoading
                     ? t("list.loadingMore")
                     : mySubscriptions > 0
@@ -211,9 +211,9 @@ export function SettingsPage() {
         <SectionCard title={t("set.apiIntegrationTitle")}>
           <div className="flex items-start gap-3 rounded-lg border border-line bg-surface-muted/60 p-3">
             <KeyRound className="mt-0.5 size-4 shrink-0 text-ink-tertiary" />
-            <p className="text-[12.5px] leading-relaxed text-ink-secondary">{t("set.apiIntegrationDesc")}</p>
+            <p className="text-sm leading-relaxed text-ink-secondary">{t("set.apiIntegrationDesc")}</p>
           </div>
-          <ul className="mt-2.5 space-y-1.5 text-[12.5px] text-ink-secondary">
+          <ul className="mt-2.5 space-y-1.5 text-sm text-ink-secondary">
             <li className="flex gap-2">
               <ShieldCheck className="mt-0.5 size-3.5 shrink-0 text-success" />
               {t("set.noteSecure")}
@@ -225,10 +225,10 @@ export function SettingsPage() {
       {/* ---------------------------- local preferences --------------------------- */}
       <div className="mt-6 space-y-3">
         <SectionCard title={t("set.localSection")}>
-          <p className="mb-3 text-[12px] text-ink-tertiary">{t("set.localNote")}</p>
+          <p className="mb-3 text-sm text-ink-tertiary">{t("set.localNote")}</p>
           <div className="space-y-4">
             <div>
-              <p className="mb-1.5 text-[12.5px] font-medium text-ink-secondary">{t("set.language")}</p>
+              <p className="mb-1.5 text-sm font-medium text-ink-secondary">{t("set.language")}</p>
               <Segmented
                 value={localPrefs.language}
                 onChange={(v) => localPrefs.update({ language: v })}
@@ -240,7 +240,7 @@ export function SettingsPage() {
               />
             </div>
             <div>
-              <p className="mb-1.5 text-[12.5px] font-medium text-ink-secondary">{t("set.density")}</p>
+              <p className="mb-1.5 text-sm font-medium text-ink-secondary">{t("set.density")}</p>
               <Segmented
                 value={localPrefs.density}
                 onChange={(v) => localPrefs.update({ density: v })}
@@ -251,7 +251,7 @@ export function SettingsPage() {
               />
             </div>
             <div>
-              <p className="mb-1.5 text-[12.5px] font-medium text-ink-secondary">{t("set.timeFormat")}</p>
+              <p className="mb-1.5 text-sm font-medium text-ink-secondary">{t("set.timeFormat")}</p>
               <Segmented
                 value={localPrefs.timeFormat}
                 onChange={(v) => localPrefs.update({ timeFormat: v })}

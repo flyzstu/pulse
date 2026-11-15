@@ -40,11 +40,11 @@ export function Modal({ title, description, children, sheet = false, wide = fals
             <div className={cn("flex flex-col", sheet && "pb-safe")}>
               <div className="flex items-start justify-between gap-4 px-5 pt-5 sm:pt-6">
                 <div>
-                  <RadixDialog.Title className="text-[15px] font-semibold text-ink">
+                  <RadixDialog.Title className="text-lg font-semibold text-ink">
                     {title}
                   </RadixDialog.Title>
                   {description ? (
-                    <RadixDialog.Description className="mt-0.5 text-[13px] text-ink-secondary">
+                    <RadixDialog.Description className="mt-0.5 text-base text-ink-secondary">
                       {description}
                     </RadixDialog.Description>
                   ) : null}
@@ -112,7 +112,7 @@ export function SwitchRow({
   return (
     <label className={cn("flex items-center justify-between gap-4 py-2.5", disabled ? "opacity-50" : "cursor-pointer")}>
       <span>
-        <span className="block text-[13.5px] font-medium text-ink">{label}</span>
+        <span className="block text-base font-medium text-ink">{label}</span>
         {description ? <span className="mt-0.5 block text-xs text-ink-secondary">{description}</span> : null}
       </span>
       <Switch checked={checked} onCheckedChange={onCheckedChange} disabled={disabled} />
@@ -177,7 +177,7 @@ export function Segmented<T extends string>({
           aria-selected={value === opt.value}
           onClick={() => onChange(opt.value)}
           className={cn(
-            "inline-flex items-center justify-center gap-1.5 rounded-[7px] px-3 py-1.5 text-[13px] font-medium transition-all duration-150",
+            "inline-flex items-center justify-center gap-1.5 rounded-[7px] px-3 py-1.5 text-base font-medium transition-all duration-150",
             value === opt.value
               ? "bg-surface text-ink shadow-card"
               : "text-ink-secondary hover:text-ink",
@@ -216,7 +216,7 @@ export function ConfirmDialog({
       <div className="flex justify-end gap-2">
         <button
           onClick={() => onOpenChange(false)}
-          className="h-9 rounded-md border border-line-strong px-3.5 text-[13.5px] font-medium text-ink-secondary hover:bg-hover"
+          className="h-9 rounded-md border border-line-strong px-3.5 text-base font-medium text-ink-secondary hover:bg-hover"
         >
           {t("common.cancel")}
         </button>
@@ -226,7 +226,7 @@ export function ConfirmDialog({
             onOpenChange(false);
           }}
           className={cn(
-            "h-9 rounded-md px-3.5 text-[13.5px] font-medium text-white",
+            "h-9 rounded-md px-3.5 text-base font-medium text-white",
             destructive ? "bg-danger hover:brightness-95" : "bg-brand hover:bg-brand-strong",
           )}
         >
@@ -251,7 +251,7 @@ export function Toaster() {
         <div
           key={t.id}
           className={cn(
-            "pointer-events-auto flex items-center gap-3 rounded-lg border px-3.5 py-2.5 text-[13px] shadow-pop animate-pop-in",
+            "pointer-events-auto flex items-center gap-3 rounded-lg border px-3.5 py-2.5 text-base shadow-pop animate-pop-in",
             t.tone === "error"
               ? "border-danger/30 bg-danger-soft text-danger"
               : "border-line bg-surface-raised text-ink",
@@ -289,7 +289,7 @@ export function SectionCard({
     <section className={cn("rounded-xl border border-line bg-surface shadow-card", className)}>
       {title ? (
         <header className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
-          <h2 className="text-[13px] font-semibold text-ink">{title}</h2>
+          <h2 className="text-base font-semibold text-ink">{title}</h2>
           {action}
         </header>
       ) : null}

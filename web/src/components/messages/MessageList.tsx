@@ -46,20 +46,20 @@ export function MessageList({ selectedId, onSelect, variant }: Props) {
       {variant === "desktop" ? (
         <div className="space-y-2 px-4 pb-2 pt-4">
           <div className="flex items-center justify-between gap-2">
-            <h1 className="text-[17px] font-semibold text-ink">{t(titleKey)}</h1>
+            <h1 className="text-xl font-semibold text-ink">{t(titleKey)}</h1>
             <div className="flex items-center gap-1.5">
-              <span className="text-[11px] tabular-nums text-ink-tertiary">
+              <span className="text-xs tabular-nums text-ink-tertiary">
                 {query.isFetching && !query.isFetchingNextPage ? t("list.loadingMore") : null}
               </span>
               <button
                 type="button"
                 onClick={() => void query.refetch()}
                 disabled={query.isFetching}
-                className="flex size-7 items-center justify-center rounded-md text-ink-tertiary hover:bg-hover hover:text-ink active:bg-active disabled:opacity-50"
+                className="-mr-1 flex size-11 items-center justify-center rounded-md text-ink-tertiary hover:bg-hover hover:text-ink active:bg-active disabled:opacity-50"
                 aria-label={t("common.refresh")}
                 title={t("common.refresh")}
               >
-                <RotateCw className={cn("size-3.5", query.isFetching && "animate-spin")} />
+                <RotateCw className={cn("size-4", query.isFetching && "animate-spin")} />
               </button>
             </div>
           </div>
@@ -77,7 +77,7 @@ export function MessageList({ selectedId, onSelect, variant }: Props) {
                 aria-selected={view === tab.id}
                 onClick={() => setView(tab.id)}
                 className={cn(
-                  "shrink-0 rounded-md px-2.5 py-1.5 text-[12.5px] font-medium transition-colors duration-150",
+                  "shrink-0 rounded-md px-3 py-2.5 text-sm font-medium transition-colors duration-150",
                   view === tab.id ? "bg-active text-ink" : "text-ink-secondary hover:bg-hover hover:text-ink",
                 )}
               >
@@ -124,7 +124,7 @@ export function MessageList({ selectedId, onSelect, variant }: Props) {
               </div>
             )}
             {!hasMore && totalLoaded > 0 && (
-              <p className="py-3 text-center text-[11px] text-ink-tertiary">{t("list.endReached")}</p>
+              <p className="py-3 text-center text-xs text-ink-tertiary">{t("list.endReached")}</p>
             )}
           </>
         )}
@@ -132,7 +132,7 @@ export function MessageList({ selectedId, onSelect, variant }: Props) {
 
       {variant === "desktop" && (
         <footer className="border-t border-line px-4 py-1.5">
-          <span className="text-[11px] text-ink-tertiary">{t("list.loadedCount", { n: totalLoaded })}</span>
+          <span className="text-xs text-ink-tertiary">{t("list.loadedCount", { n: totalLoaded })}</span>
         </footer>
       )}
     </div>
