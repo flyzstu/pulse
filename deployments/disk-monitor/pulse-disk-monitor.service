@@ -1,5 +1,5 @@
 [Unit]
-Description=Pulse disk health monitor (PSI/await/nvme errors -> Pulse alerts)
+Description=Pulse infra disk health monitor (PSI/await/nvme errors -> Bark alerts)
 After=network-online.target
 Wants=network-online.target
 
