@@ -182,11 +182,9 @@ export function MessageDetail({ message: listMessage, onBack, showBack }: Props)
           <AutoMarkRead messageId={message.id} onMark={() => patch({ status: "read" })} />
         )}
       </div>
-      {/* Mobile: the fixed tab bar (62px + safe area) overlaps this panel; pad the
-          composer above it. Desktop has no tab bar, so only pad below md. */}
-      <div className="max-md:pb-[calc(62px+env(safe-area-inset-bottom))]">
-        <ReplyComposer messageId={message.id} />
-      </div>
+      {/* AppShell <main> already pads above the mobile tab bar; the composer
+          sits flush at the bottom of that box. */}
+      <ReplyComposer messageId={message.id} />
 
       <ConfirmDialog
         open={confirmDelete}
