@@ -22,7 +22,7 @@ spec:
     spec:
       containers:
         - name: pulse
-          image: coding.fly97.fun:8443/fly97/pulse:58b6333
+          image: coding.fly97.fun:8443/fly97/pulse:1ea743d
           imagePullPolicy: Always
           ports:
             - name: http
