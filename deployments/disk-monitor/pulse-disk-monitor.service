@@ -1,0 +1,19 @@
+[Unit]
+Description=Pulse disk health monitor (PSI/await/nvme errors -> Pulse alerts)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/pulse-disk-monitor.env
+ExecStart=/usr/bin/python3 /usr/local/bin/pulse-disk-monitor.py
+Restart=always
+RestartSec=10
+# alerts go out via HTTPS only; no writable dirs needed
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
