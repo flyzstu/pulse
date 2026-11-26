@@ -4,7 +4,7 @@
 
 Pulse 是一个面向个人用户的统一消息推送与管理中心：来自 HTTP API、WebSocket、Agent、系统事件、Kubernetes、Redis、GitHub 等来源的消息，在这里统一接收、查看和管理。
 
-本仓库是 Pulse 的 Web / PWA 前端，**契约优先**实现——全部接口行为严格遵循 `docs/contracts/pulse-contract-v1/`（OpenAPI 3.1 + WebSocket JSON Schema，**v2.0**），通过 Session Cookie 对接真实 Go 后端。
+本仓库是 Pulse 的 Web / PWA 前端，**契约优先**实现——全部接口行为严格遵循 `docs/contracts/pulse-contract-v1/`（OpenAPI 3.1 + WebSocket JSON Schema，**v2.1**），通过 Session Cookie 对接真实 Go 后端。
 
 两条铁律：
 
@@ -13,7 +13,7 @@ Pulse 是一个面向个人用户的统一消息推送与管理中心：来自 H
 
 ---
 
-## v2.0 核心模型
+## v2.1 核心模型
 
 **频道 = 路由**：每个频道拥有发送令牌、送达目的地（Bark / ntfy / Webhook）和 Web Push 设备范围。
 
@@ -86,7 +86,7 @@ src/
 ├── app/                  # router、providers（会话门禁 + 事件→缓存失效）
 └── styles/               # globals.css —— Design Tokens（浅色/深色）
 server/mock-server.mjs    # 契约 mock 后端（仅本地开发）
-docs/contracts/           # v2.0 契约 + 修订说明 + 行为断言表
+docs/contracts/           # v2.1 契约 + 修订说明 + 行为断言表
 docs/handoff/             # 后端开发/修复任务书（历史资料）
 ```
 
@@ -110,6 +110,7 @@ docs/handoff/             # 后端开发/修复任务书（历史资料）
 - **频道（v2.0）**：创建时一次配置 slug/名称/描述 + Web Push 开关 + 设备范围（全部/指定）+ Bark/ntfy/Webhook 目的地 + 同时生成发送令牌；频道详情管理令牌（新建/轮换/吊销，明文只展示一次）、目的地（增删改/连通性测试/最低优先级）、Web Push 范围。
 - **收件箱**：未读/已读/星标/已归档视图、优先级/频道筛选、搜索、游标分页、收藏/已读/未读/归档/删除（乐观更新 + 失败回滚）、Markdown 正文、JSON Payload 高亮折叠复制。
 - **消息详情**：按 id 拉取（通知点击直达）、完整操作、打开即标已读（可关）。
+- **回复线程（v2.1）**：消息详情内回复列表与发送，`message.replied` 事件驱动失效；agent 回复会把已读父消息翻回未读。
 - **设备 (v2.0)**：注册、重命名、identifier、全局最低优先级、测试推送、撤销；不再配置外部通道。
 - **文档/总览**：服务端统计、WS 与 Web Push 状态、最近动态。
 - **设置**：服务端设置（主题/默认频道/免打扰时段）+ 本地偏好（语言/密度/时间格式/打开即读）+ 通知权限状态。
@@ -131,4 +132,4 @@ docs/handoff/             # 后端开发/修复任务书（历史资料）
 - 删除「来源」页面与按来源筛选；消息详情显示发送令牌 label。
 - 设备页不再提供 delivery type/config 与频道订阅矩阵。
 - 频道页新增令牌/目的地/Web Push 范围管理。
-- `npm run gen:api` 已按 v2.0 契约重新生成；不要手改 `src/api/generated/api.d.ts`。
+- `npm run gen:api` 已按 v2.1 契约重新生成；不要手改 `src/api/generated/api.d.ts`。

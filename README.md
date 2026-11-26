@@ -9,8 +9,8 @@
 |---|---|
 | `cmd/` `internal/` `migrations/` | Go 后端（Chi + pgx，仅依赖 PostgreSQL） |
 | `web/` | React 19 + Vite + Tailwind 的 PWA 前端 |
-| `docs/contracts/` | 权威接口契约（OpenAPI 3.1 + WS JSON Schema，v2.0） |
-| `wiki/API.md` | 完整开发者接入手册 |
+| `docs/contracts/` | 权威接口契约（OpenAPI 3.1 + WS JSON Schema，v2.1） |
+| `docs/wiki/API.md` | 完整开发者接入手册 |
 | `deployments/kubernetes/` | fly97 k0s 部署清单与 Authelia OIDC 接入说明 |
 
 ## 构建与运行
@@ -61,11 +61,11 @@ cd web && npm ci && npm run dev  # 前端（PULSE_API_PROXY 指向后端）
 | `internal/push` | 多渠道输出插件：Web Push 发送器、Bark 关键提醒客户端、ntfy 客户端、通用 Webhook 发送器 |
 | `internal/security` | 静态数据加密（基于 AES-GCM 保护 Web Push 订阅密钥） |
 | `migrations/` | 数据库 SQL 迁移文件，随容器镜像一同打包分发 |
-| `wiki/` | 详尽开发者与集成 API 调用手册（包含 Python/Shell/GitHub Actions 接入示例） |
+| `docs/wiki/` | 详尽开发者与集成 API 调用手册（包含 Python/Shell/GitHub Actions 接入示例） |
 
 ---
 
-## 核心能力体系 (v2.0)
+## 核心能力体系 (v2.1)
 
 1. **频道即路由**：
    - 一个频道同时配置发送令牌、外部目的地和 Web Push 范围；
@@ -97,7 +97,7 @@ cd web && npm ci && npm run dev  # 前端（PULSE_API_PROXY 指向后端）
 | `PULSE_HTTP_ADDR` | 否 | `:8080` | HTTP 监听端口与地址 |
 | `PULSE_DATABASE_URL` | **是** | — | PostgreSQL 连接串 (`postgres://user:pass@host:5432/dbname`) |
 | `PULSE_MIGRATIONS_DIR` | 否 | `migrations` | SQL 迁移文件目录路径 |
-| `PULSE_VERSION` | 否 | `v2.0.0` | 健康检查与状态接口上报的版本号 |
+| `PULSE_VERSION` | 否 | `dev` | 健康检查与状态接口上报的版本号（部署清单显式钉住发布版本） |
 | `PULSE_LOG_LEVEL` | 否 | `info` | 日志级别：`debug` / `info` / `warn` / `error` |
 | `PULSE_ALLOWED_ORIGINS` | 否 | — | 附加跨域白名单（逗号分隔，如本地开发 `http://localhost:5173`） |
 | `PULSE_OIDC_ISSUER` | 生产必填 | — | Authelia issuer，例如 `https://sso.fly97.fun:8443` |
@@ -167,15 +167,17 @@ curl -X POST http://localhost:8080/api/v1/messages \
   }'
 ```
 
-详尽的接口调用手册请查阅：**[wiki/API.md](wiki/API.md)**。
+详尽的接口调用手册请查阅：**[docs/wiki/API.md](docs/wiki/API.md)**。
 
 ---
 
 ## 契约与规范文件
 
-- `docs/contracts/openapi.yaml` — Pulse v2.0 REST API 权威规范 (OpenAPI 3.1)
+- `docs/contracts/openapi.yaml` — Pulse v2.1 REST API 权威规范 (OpenAPI 3.1)
 - `docs/contracts/AMENDMENTS-v2.0.md` — v2.0 破坏性变更与迁移说明
+- `docs/contracts/AMENDMENTS-v2.1.md` — v2.1 消息回复（thread）增补说明
 - `docs/contracts/websocket-v1.schema.json` — WebSocket 控制与事件帧 JSON Schema
 - `docs/contracts/behaviors.md` — 前后端行为断言表
 - `docs/contracts/README.md` — 协议决策与核心约定
-- `wiki/API.md` — 完整开发者接入指南与多语言代码示例
+- `docs/wiki/API.md` — 完整开发者接入指南与多语言代码示例
+- `docs/wiki/AGENT-REPLY-PLUGIN.md` — 智能体快捷回复对接指南（v2.1）

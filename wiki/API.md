@@ -1,4 +1,4 @@
-# Pulse API 调用手册（v2.0）
+# Pulse API 调用手册（v2.1）
 
 > 权威契约：`docs/contracts/openapi.yaml`。本手册是面向集成方的操作指南；契约与本文冲突时以契约为准。
 
@@ -9,8 +9,9 @@
 3. [消息接口](#三消息接口)
 4. [设备与 Web Push](#四设备与-web-push)
 5. [实时 WebSocket 与事件流](#五实时-websocket-与事件流)
-6. [快速集成实战](#六快速集成实战)
-7. [错误码](#七错误码)
+6. [仪表盘辅助端点](#六仪表盘辅助端点)
+7. [快速集成实战](#七快速集成实战)
+8. [错误码](#八错误码)
 
 ---
 
@@ -93,6 +94,14 @@ Pulse 是单用户系统，有两条完全隔离的认证轨道：
 { "name": "iPhone", "type": "bark", "config": { "device_key": "..." }, "min_priority": "low" }
 ```
 
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/channels/{id}/destinations` | 列表（敏感值已打码） |
+| POST | `/channels/{id}/destinations` | 新增，body 同上；返回 `201` |
+| PATCH | `/channels/{id}/destinations/{destination_id}` | 更新，合并语义见下 |
+| DELETE | `/channels/{id}/destinations/{destination_id}` | 删除，`204` |
+| POST | `/channels/{id}/destinations/{destination_id}/test` | 发送测试通知 |
+
 - `config` 明文存储，但 API 返回时敏感值替换为 `"***"`：
   - bark：`device_key` / `bark_key`
   - ntfy：`token`
@@ -124,6 +133,7 @@ curl -X POST https://pulse.example.com/api/v1/messages \
 - `body` ≤ 20000。
 - `priority`：`low` / `normal` / `high` / `critical`，默认 `normal`。
 - `payload`：任意 JSON object，原样保存。
+- `dedup_key`：可选，≤256 字符。服务端仅存储并原样返回（用于客户端/下游做关联与去重标记），**服务端不做去重**；同一消息的重复投递防护靠 `Idempotency-Key`。
 - `Idempotency-Key` 必填，8–128；同一 token 同 key 同 body → 返回原结果，不同 body → `409 idempotency_conflict`。
 - 兼容期：`channel` 字段仍可传，但必须等于 token 的频道 slug，否则 `409 channel_conflict`。
 
@@ -131,12 +141,22 @@ curl -X POST https://pulse.example.com/api/v1/messages \
 
 ### 3.2 查询与状态
 
-- `GET /api/v1/messages`：游标分页；参数 `limit` / `cursor` / `status` / `priority` / `channel` / `starred` / `q` / `created_after` / `created_before`。
+- `GET /api/v1/messages`：游标分页；参数 `limit`（1–100，默认 30）/ `cursor` / `status` / `priority` / `channel` / `starred` / `q` / `created_after` / `created_before`。出现未知参数 → `400 invalid_query`。
 - `GET /api/v1/messages/{id}`：单条。
 - `PATCH /api/v1/messages/{id}`：`status` / `starred`；状态机 `unread↔read`、`→archived`、`archived→unread|read`。
 - `DELETE /api/v1/messages/{id}`：软删除，与归档不同。
 
 列表排序恒为 `created_at DESC, id DESC`；cursor 不透明，换筛选必须重置分页。
+
+### 3.3 回复（v2.1）
+
+- `POST /api/v1/messages/{id}/replies`：body 必填，1–20000 字符（请求体只有 `body` 一个字段）。双轨认证：频道 Bearer token → `author_kind=agent`；session → `author_kind=user`（需 CSRF）。Bearer 优先：同时带有效 token 和 session 时按 agent 处理。
+- 回复不扇出到任何目的地/推送，不进收件箱。
+- 响应 `201`，`data` 为 Reply 对象：`{ id, message_id, author_kind, author_label, body, created_at }`。`author_label` 由服务端取：agent = token label 快照，user = 固定 `"you"`，请求不可指定。
+- `GET /api/v1/messages/{id}/replies`：`limit`(1–200，默认 50) + 不透明 `cursor`，按 `created_at ASC, id ASC`。
+- `Message` 新增只读 `reply_count`；事件流新增 `message.replied`（aggregate=父消息）。
+- Agent 回复会把 `read` 父消息翻回 `unread`（`read_at` 清空）；`archived` 父消息保持归档状态不变。父消息软删除后回复级联删除、接口 404。
+- 智能体对接完整指南见 [`AGENT-REPLY-PLUGIN.md`](AGENT-REPLY-PLUGIN.md)。
 
 ---
 
@@ -179,19 +199,49 @@ curl -X POST https://pulse.example.com/api/v1/messages \
 ```
 
 - 服务端捕获高水位 H，回放 `(after, H]`，再切换实时。
-- `server.resumed.has_more=true` 时用 `GET /api/v1/events?after_sequence&through_sequence&limit` 续拉。
+- `server.resumed.has_more=true` 时用 `GET /api/v1/events?after_sequence&through_sequence&limit` 续拉（`after_sequence` 必填；`limit` 1–500，默认 200）。
 - `after_sequence` 早于保留期 → `410 cursor_expired` 或 `server.resync_required`，客户端做全量 REST 重同步。
 - sequence 允许空洞；重复 event id 必须幂等。
 
 ### 5.3 事件类型
 
-`message.created/updated/read/unread/starred/unstarred/archived/restored/deleted`、`device.updated`、`delivery.updated`。`source.*` 仅为历史回放保留，v2.0 不再产生。
+`message.created/updated/read/unread/starred/unstarred/archived/restored/deleted`、`message.replied`（v2.1，aggregate=父消息）、`device.updated`、`delivery.updated`。`source.*` 仅为历史回放保留，v2.0 不再产生。
 
 ---
 
-## 六、快速集成实战
+## 六、仪表盘辅助端点
 
-### 6.1 Shell / CI
+以下端点走仪表盘会话 cookie（+ 变更请求带 `X-CSRF-Token`），供 Web/PWA 使用；外部集成一般用不到。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/session` | 当前会话状态：`{ authenticated, mode: "single" }` |
+| DELETE | `/session` | 登出，撤销本地会话（`204`） |
+| GET | `/stats` | 收件箱计数：`unread` / `total` / `archived` / `critical_unread` |
+| GET | `/settings` | 用户级设置 |
+| PATCH | `/settings` | 更新设置，body 至少一个字段 |
+
+`settings` 字段：
+
+```json
+{
+  "theme": "system",            // system | light | dark
+  "default_channel": "general", // ≤64 字符
+  "push_enabled": true,
+  "quiet_hours": {              // 可null
+    "enabled": true,
+    "start": "23:00",           // HH:MM
+    "end": "07:00",
+    "timezone": "Asia/Shanghai"
+  }
+}
+```
+
+---
+
+## 七、快速集成实战
+
+### 7.1 Shell / CI
 
 ```bash
 curl -fsS -X POST "$PULSE_URL/api/v1/messages" \
@@ -201,7 +251,7 @@ curl -fsS -X POST "$PULSE_URL/api/v1/messages" \
   -d "{\"title\":\"Deploy finished\",\"body\":\"$GIT_SHA\",\"priority\":\"normal\"}"
 ```
 
-### 6.2 Python
+### 7.2 Python
 
 ```python
 import os, uuid, requests
@@ -217,7 +267,7 @@ requests.post(
 ).raise_for_status()
 ```
 
-### 6.3 GitHub Actions
+### 7.3 GitHub Actions
 
 ```yaml
 - name: Notify Pulse
@@ -232,7 +282,7 @@ requests.post(
       -d "{\"title\":\"Workflow ${{ github.workflow }} finished\",\"body\":\"${{ github.sha }}\",\"priority\":\"normal\"}"
 ```
 
-### 6.4 定向发送
+### 7.4 定向发送
 
 不要按消息指定设备。需要只发某台设备时：
 
@@ -243,14 +293,23 @@ requests.post(
 
 ---
 
-## 七、错误码
+## 八、错误码
 
 | HTTP | code | 场景 |
 |---|---|---|
 | 400 | `csrf_failed` | CSRF/Origin 校验失败 |
-| 400 | `invalid_request` | 请求体/参数格式非法 |
-| 400 | `invalid_cursor` | cursor 非法 |
-| 400 | `invalid_idempotency_key` | 缺失或长度不符 |
+| 400 | `invalid_request` | 请求体格式非法（兜底） |
+| 400 | `invalid_cursor` | cursor 非法、过长或与请求筛选不匹配 |
+| 400 | `invalid_idempotency_key` | 缺失或长度不符（8–128） |
+| 400 | `invalid_limit` | `limit` 越界（消息 1–100 / 回复 1–200 / 事件 1–500） |
+| 400 | `invalid_query` | 列表出现未知查询参数 |
+| 400 | `invalid_filter` | `channel` / `q` 超过契约长度限制 |
+| 400 | `invalid_status` | 列表 `status` 过滤值非法（PATCH 状态非法时为 422，见下） |
+| 400 | `invalid_priority` | `priority` 值非法 |
+| 400 | `invalid_starred` | `starred` 不是布尔值 |
+| 400 | `invalid_created_after` / `invalid_created_before` | 时间过滤参数格式非法 |
+| 400 | `invalid_sequence` | `after_sequence` 缺失/非法、`through_sequence` 小于 `after_sequence`、或请求序列高于当前高水位 |
+| 400 | `invalid_id` | 路径参数不是 UUID |
 | 401 | `unauthorized` | 无/无效会话或令牌 |
 | 404 | `not_found` | 资源不存在 |
 | 409 | `channel_conflict` | body 的 channel 与 token 不一致 |
@@ -258,10 +317,15 @@ requests.post(
 | 409 | `idempotency_conflict` | 同 key 不同请求体 |
 | 409 | `invalid_transition` | 消息状态非法转移 |
 | 410 | `cursor_expired` | 事件回放超出保留期 |
-| 422 | `validation_failed` | 请求校验失败 |
+| 422 | `validation_failed` | 请求校验失败（兜底） |
+| 422 | `invalid_status` | PATCH 消息状态值非法 |
 | 422 | `test_failed` | 目的地连通性测试失败 |
+| 422 | `invalid_endpoint` | Push endpoint 未通过 SSRF 校验 |
+| 422 | `invalid_device` | 设备不存在或订阅无法存储 |
 | 500 | `internal_error` | 服务端错误 |
 | 503 | `not_ready` | 数据库不可用 |
+
+WebSocket 层另有帧级错误（非 HTTP 状态码）：帧不符合协议或 `client.ping` 带 data 时，服务端下发 `error` 帧，`code` 为 `invalid_frame`。
 
 响应封套：
 
