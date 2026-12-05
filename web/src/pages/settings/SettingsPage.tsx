@@ -14,15 +14,17 @@ import { usePushFlow } from "@/push/service";
 import { getInstallationId } from "@/api/devices";
 import type { ThemeMode } from "@/api/types";
 
-const TIMEZONES = [
-  Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
-  "UTC",
-  "America/Los_Angeles",
-  "America/New_York",
-  "Europe/Berlin",
-  "Asia/Shanghai",
-  "Asia/Tokyo",
-];
+const BASE_TIMEZONES = Array.from(
+  new Set([
+    Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+    "UTC",
+    "America/Los_Angeles",
+    "America/New_York",
+    "Europe/Berlin",
+    "Asia/Shanghai",
+    "Asia/Tokyo",
+  ]),
+);
 
 export function SettingsPage() {
   const t = useT();
@@ -63,6 +65,10 @@ export function SettingsPage() {
   };
 
   const quiet = settings.data?.quiet_hours ?? null;
+  const timezones =
+    quiet?.timezone && !BASE_TIMEZONES.includes(quiet.timezone)
+      ? [quiet.timezone, ...BASE_TIMEZONES]
+      : BASE_TIMEZONES;
 
   return (
     <PageBody>
@@ -116,7 +122,7 @@ export function SettingsPage() {
                         enabled: v,
                         start: quiet?.start ?? "22:00",
                         end: quiet?.end ?? "08:00",
-                        timezone: quiet?.timezone ?? TIMEZONES[0],
+                        timezone: quiet?.timezone ?? BASE_TIMEZONES[0],
                       },
                     })
                   }
@@ -140,10 +146,10 @@ export function SettingsPage() {
                     <div className="col-span-2">
                       <Field label={t("set.quietTimezone")}>
                         <Select
-                          value={quiet?.timezone ?? TIMEZONES[0]}
+                          value={quiet?.timezone ?? BASE_TIMEZONES[0]}
                           onChange={(e) => patch({ quiet_hours: { ...quiet, timezone: e.target.value } })}
                         >
-                          {TIMEZONES.map((tz) => (
+                          {timezones.map((tz) => (
                             <option key={tz} value={tz}>
                               {tz}
                             </option>

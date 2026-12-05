@@ -20,6 +20,7 @@ export function AppShell() {
   const [searchOpen, setSearchOpen] = useState(false);
   const location = useLocation();
   const onInbox = location.pathname.startsWith("/inbox");
+  const isMobileDetail = mode === "mobile" && /^\/inbox\/[^/]+/.test(location.pathname);
   const stats = useStats();
   const unread = stats.data?.unread ?? 0;
 
@@ -32,19 +33,29 @@ export function AppShell() {
       {mode !== "mobile" && <Sidebar collapsed={collapsed} />}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        {mode === "mobile" && <MobileTopBar onOpenSearch={onInbox ? () => setSearchOpen(true) : () => {}} />}
+        {mode === "mobile" && !isMobileDetail && (
+          <MobileTopBar
+            pathname={location.pathname}
+            onOpenSearch={onInbox ? () => setSearchOpen(true) : undefined}
+          />
+        )}
 
         <main
           className={cn(
-            "min-h-0 flex-1 pb-[calc(62px+env(safe-area-inset-bottom))] md:pb-0",
-            onInbox ? "overflow-hidden" : "overflow-y-auto overscroll-contain",
+            "min-h-0 flex-1 md:pb-0",
+            isMobileDetail
+              ? "overflow-hidden pb-0"
+              : cn(
+                  "pb-[calc(82px+env(safe-area-inset-bottom))]",
+                  onInbox ? "overflow-hidden" : "overflow-y-auto overscroll-contain",
+                ),
           )}
         >
           <Outlet context={{ searchOpen, setSearchOpen }} />
         </main>
       </div>
 
-      {mode === "mobile" && <MobileTabBar />}
+      {mode === "mobile" && !isMobileDetail && <MobileTabBar />}
     </div>
   );
 }

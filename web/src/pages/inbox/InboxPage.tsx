@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams, useOutletContext, useLocation } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { useViewportMode } from "@/hooks/useViewportMode";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { useChannels, useMessagesPage, useMessage } from "@/api/hooks";
 import { useInbox } from "@/stores/inbox";
 import { useInboxParams } from "@/pages/inbox/useInboxParams";
@@ -30,11 +31,14 @@ export function InboxPage() {
   const select = useInbox((s) => s.select);
   const [filterSheet, setFilterSheet] = useState(false);
 
-  const handleSelect = (id: string) => {
-    select(id);
-    if (mode === "mobile") navigate(`/inbox/${id}`);
-    else if (messageId && messageId !== id) navigate(`/inbox/${id}`, { replace: true });
-  };
+  const handleSelect = useCallback(
+    (id: string) => {
+      select(id);
+      if (mode === "mobile") navigate(`/inbox/${id}`);
+      else if (messageId && messageId !== id) navigate(`/inbox/${id}`, { replace: true });
+    },
+    [select, mode, navigate, messageId],
+  );
 
   const handleBack = () => {
     if (location.pathname !== "/inbox") navigate("/inbox");
@@ -246,13 +250,18 @@ function MobileSearchOverlay({ open, onClose }: { open: boolean; onClose: () => 
   const search = useInbox((s) => s.search);
   const baseParams = useInboxParams();
 
-  // Live search runs a dedicated page query with the q term applied.
-  const { data, isFetching } = useMessagesPage({
-    ...baseParams,
-    q: search.trim() || undefined,
-    limit: 20,
-  });
-  const results = search.trim() ? data?.pages.flatMap((p) => p.data) ?? [] : [];
+  const debouncedQuery = useDebouncedValue(search, 250).trim();
+
+  // Only fire live search when the overlay is open and the user typed a query.
+  const { data, isFetching } = useMessagesPage(
+    {
+      ...baseParams,
+      q: debouncedQuery || undefined,
+      limit: 20,
+    },
+    { enabled: open && debouncedQuery.length > 0 },
+  );
+  const results = debouncedQuery ? data?.pages.flatMap((p) => p.data) ?? [] : [];
 
   return (
     <div

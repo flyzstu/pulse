@@ -1,14 +1,17 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Archive, BellOff, Inbox, RotateCw, Search, Star } from "lucide-react";
 import { useInbox, type InboxView } from "@/stores/inbox";
 import { useLocalPrefs } from "@/stores/settings";
-import { useMessagesPage } from "@/api/hooks";
+import { useChannels, useMessagesPage, useUpdateMessage } from "@/api/hooks";
 import { useInboxParams } from "@/pages/inbox/useInboxParams";
 import { MessageListItem } from "@/components/messages/MessageListItem";
 import { FilterBar, SearchInput } from "@/components/messages/FilterBar";
 import { EmptyState } from "@/components/common/EmptyState";
 import { Button } from "@/components/ui/button";
+import { toast } from "@/stores/toasts";
 import { cn } from "@/utils";
 import { useT, type TKey } from "@/i18n";
+import type { Message } from "@/api/types";
 
 const VIEW_TABS: Array<{ id: InboxView; labelKey: TKey }> = [
   { id: "unread", labelKey: "list.title.unread" },
@@ -34,15 +37,90 @@ export function MessageList({ selectedId, onSelect, variant }: Props) {
   const params = useInboxParams();
 
   const query = useMessagesPage(params);
+  const channels = useChannels().data;
+  const update = useUpdateMessage();
+  const [swipedId, setSwipedId] = useState<string | null>(null);
   const pages = query.data?.pages ?? [];
-  const items = pages.flatMap((p) => p.data);
+  const items = useMemo(() => pages.flatMap((p) => p.data), [pages]);
   const hasMore = query.data?.pages.at(-1)?.meta.has_more ?? false;
   const totalLoaded = items.length;
+
+  const channelNameMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const c of channels ?? []) map.set(c.slug, c.name);
+    return map;
+  }, [channels]);
+
+  const handleQuickToggleRead = useCallback(
+    (msg: Message) => {
+      const nextStatus = msg.status === "unread" ? "read" : "unread";
+      setSwipedId(null);
+      update.mutate(
+        { id: msg.id, input: { status: nextStatus } },
+        {
+          onSuccess: () =>
+            toast(nextStatus === "read" ? t("toast.markedRead") : t("toast.markedUnread")),
+          onError: () => toast(t("toast.actionFailed"), { tone: "error" }),
+        },
+      );
+    },
+    [update, t],
+  );
+
+  const handleQuickArchive = useCallback(
+    (msg: Message) => {
+      setSwipedId(null);
+      update.mutate(
+        { id: msg.id, input: { status: "archived" } },
+        {
+          onSuccess: () => toast(t("toast.archived")),
+          onError: () => toast(t("toast.actionFailed"), { tone: "error" }),
+        },
+      );
+    },
+    [update, t],
+  );
+
+  // Desktop keyboard navigation: j/k or ArrowDown/ArrowUp moves selection.
+  useEffect(() => {
+    if (variant !== "desktop" || items.length === 0) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.key === "j" || e.key === "ArrowDown") {
+        e.preventDefault();
+        const idx = items.findIndex((m) => m.id === selectedId);
+        const next = items[Math.min(idx + 1, items.length - 1)] ?? items[0];
+        if (next) onSelect(next.id);
+      } else if (e.key === "k" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const idx = items.findIndex((m) => m.id === selectedId);
+        const prev = items[Math.max(idx - 1, 0)] ?? items[0];
+        if (prev) onSelect(prev.id);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [variant, items, selectedId, onSelect]);
 
   const titleKey: TKey = `list.title.${view}` as TKey;
 
   return (
-    <div className="flex h-full min-w-0 flex-col bg-surface md:border-r md:border-line">
+    <div
+      className={cn(
+        "flex h-full min-w-0 flex-col md:border-r md:border-line",
+        variant === "mobile" ? "bg-bg" : "bg-surface",
+      )}
+    >
       {variant === "desktop" ? (
         <div className="space-y-2 px-4 pb-2 pt-4">
           <div className="flex items-center justify-between gap-2">
@@ -99,15 +177,26 @@ export function MessageList({ selectedId, onSelect, variant }: Props) {
           <EmptyList view={view} filtered={hasActiveFilters()} />
         ) : (
           <>
-            <ul>
+            <ul
+              className={cn(
+                variant === "mobile" &&
+                  "mx-3 my-2.5 overflow-hidden rounded-2xl border border-line/70 bg-surface shadow-card",
+              )}
+            >
               {items.map((m) => (
                 <MessageListItem
                   key={m.id}
                   message={m}
+                  channelName={channelNameMap.get(m.channel) ?? m.channel}
                   selected={m.id === selectedId}
                   showReadState={view !== "archived"}
                   onSelect={onSelect}
                   density={density}
+                  enableSwipe={variant === "mobile"}
+                  swiped={swipedId === m.id}
+                  onSwipeChange={setSwipedId}
+                  onQuickToggleRead={handleQuickToggleRead}
+                  onQuickArchive={handleQuickArchive}
                 />
               ))}
             </ul>

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-/** Shared page header for secondary pages. */
+/** Shared page header for secondary pages (mobile top bar already renders the title). */
 export function PageHeader({
   title,
   description,
@@ -12,11 +12,11 @@ export function PageHeader({
 }) {
   return (
     <div className="flex items-start justify-between gap-3 pb-1">
-      <div>
-        <h1 className="text-xl font-semibold text-ink">{title}</h1>
-        {description ? <p className="mt-0.5 text-base text-ink-secondary">{description}</p> : null}
+      <div className="min-w-0">
+        <h1 className="hidden text-xl font-semibold text-ink md:block">{title}</h1>
+        {description ? <p className="text-sm text-ink-secondary md:mt-0.5 md:text-base">{description}</p> : null}
       </div>
-      {action}
+      {action ? <div className="shrink-0">{action}</div> : null}
     </div>
   );
 }

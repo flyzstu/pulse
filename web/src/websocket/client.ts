@@ -4,7 +4,7 @@ import type {
   WsServerFrame,
   WsServerEvent,
 } from "@/api/types";
-import { createWebSocketTicket } from "@/api/events";
+import { createWebSocketTicket, replayEvents } from "@/api/events";
 import { buildWebSocketUrl } from "@/api/ws";
 import type { ConnectionStatus } from "@/types";
 
@@ -272,7 +272,6 @@ class RealtimeEngine {
   /** REST replay loop used when server.resumed reports has_more. */
   private async drainReplay(after: number, through: number) {
     try {
-      const { replayEvents } = await import("@/api/events");
       let cursor = after;
       for (;;) {
         const page = await replayEvents({ after_sequence: cursor, through_sequence: through, limit: 200 });

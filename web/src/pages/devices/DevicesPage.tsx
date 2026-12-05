@@ -60,8 +60,8 @@ export function DevicesPage() {
   const handleTest = (dev: Device) => {
     setTestingId(dev.id);
     testDevice.mutate(dev.id, {
-      onSuccess: (res) => toast(res.message || "测试通知已成功发送"),
-      onError: (err) => toast(`测试失败: ${err.message}`, { tone: "error" }),
+      onSuccess: (res) => toast(res.message || t("toast.testDelivered", { n: dev.name })),
+      onError: (err) => toast(err.message || t("toast.actionFailed"), { tone: "error" }),
       onSettled: () => setTestingId(null),
     });
   };
@@ -160,19 +160,20 @@ function DeviceRow({
       </span>
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-base font-semibold text-ink">{device.name}</span>
-          <code className="rounded bg-surface-muted px-1.5 py-0.5 font-mono text-xs text-ink-secondary">
-            {device.identifier}
-          </code>
-          <Badge>{t(`dev.platform.${device.platform}` as never)}</Badge>
-          <Badge variant="neutral">{t(`priority.${device.min_priority}` as never)}</Badge>
+          <span className="truncate text-base font-semibold text-ink">{device.name}</span>
           {subscriptionCount > 0 ? (
             <Badge variant="success">{t("dev.pushCount", { n: subscriptionCount })}</Badge>
           ) : (
             <Badge variant="neutral">{t("dev.badgeNone")}</Badge>
           )}
         </div>
-        <div className="mt-0.5 text-sm text-ink-tertiary">
+        <div className="mt-0.5 truncate text-xs text-ink-tertiary">
+          <span className="font-mono">{device.identifier}</span>
+          {" · "}
+          {t(`dev.platform.${device.platform}` as never)}
+          {" · "}
+          {t(`priority.${device.min_priority}` as never)}
+          {" · "}
           {t("dev.lastSeen", { s: device.last_seen_at ? timeAgo(device.last_seen_at) : t("common.never") })}
         </div>
       </div>

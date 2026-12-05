@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link } from "react-router";
 import { Activity, ArrowRight, BellOff, CircleCheck, CircleDashed, Radio, Smartphone, Zap } from "lucide-react";
 import { PageHeader, PageBody } from "@/components/layout/PageHeader";
@@ -15,19 +15,22 @@ export function OverviewPage() {
   const t = useT();
   const stats = useStats();
   const channels = useChannels().data ?? [];
-  const recent = useMessagesPage({ limit: 6 });
+  const recent = useMessagesPage({ limit: 50 });
   const status = useRealtime((s) => s.status);
   const [capability] = useState(() => detectCapability());
 
-  useEffect(() => {
-    document.title = "Pulse";
-  }, []);
-
-  const recentMessages = recent.data?.pages.at(0)?.data ?? [];
+  const firstPage = recent.data?.pages.at(0);
+  const fetchedMessages = firstPage?.data ?? [];
+  const recentMessages = fetchedMessages.slice(0, 6);
+  const todayCount = fetchedMessages.filter((m) => isToday(m.created_at)).length;
+  const todayDisplay =
+    todayCount === fetchedMessages.length && firstPage?.meta.has_more
+      ? `${todayCount}+`
+      : todayCount;
 
   const statsTiles = [
     { label: t("ov.total"), value: stats.data?.total ?? 0 },
-    { label: t("ov.today"), value: recentMessages.filter((m) => isToday(m.created_at)).length },
+    { label: t("ov.today"), value: todayDisplay },
     { label: t("ov.unread"), value: stats.data?.unread ?? 0 },
     { label: t("ov.channelsCount"), value: channels.length },
   ];

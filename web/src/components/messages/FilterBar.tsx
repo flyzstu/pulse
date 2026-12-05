@@ -67,7 +67,7 @@ export function SearchInput({ autoFocus }: { autoFocus?: boolean }) {
         placeholder={t("list.searchPlaceholder")}
         aria-label={t("list.searchPlaceholder")}
         maxLength={200}
-        className="h-8 w-full rounded-md border border-line-strong bg-surface-muted pl-8 pr-8 text-base text-ink placeholder:text-ink-tertiary focus:border-brand focus:bg-surface focus:outline-none focus:ring-2 focus:ring-brand/20"
+        className="h-9 md:h-8 w-full rounded-lg border border-line-strong bg-surface-muted pl-8 pr-8 text-[16px] md:text-base text-ink placeholder:text-ink-tertiary focus:border-brand focus:bg-surface focus:outline-none focus:ring-2 focus:ring-brand/20"
       />
       {search && (
         <button

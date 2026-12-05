@@ -139,14 +139,21 @@ function AuthenticatedApp() {
   const stop = useRealtime((s) => s.stop);
   const status = useRealtime((s) => s.status);
 
-  // Realtime: start once channels are known (subscribe filters), stop on unload.
+  // Realtime: start once channels are known; key by sorted slugs so ordinary
+  // channel refetches don't tear down and reconnect the WebSocket.
+  const channelSlugsKey = channels.data
+    ? channels.data
+        .map((c) => c.slug)
+        .sort()
+        .join(",")
+    : null;
+
   useEffect(() => {
-    if (!channels.data) return;
-    const slugs = channels.data.map((c) => c.slug);
+    if (channelSlugsKey === null) return;
+    const slugs = channelSlugsKey ? channelSlugsKey.split(",") : [];
     start(slugs);
     return () => stop();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [channels.data]);
+  }, [channelSlugsKey, start, stop]);
 
   // Events only nudge caches — REST stays authoritative. All applies are
   // invalidations, which are inherently idempotent against duplicate events.

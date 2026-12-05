@@ -1,18 +1,18 @@
-import { useEffect, type InputHTMLAttributes, type TextareaHTMLAttributes, type LabelHTMLAttributes, type SelectHTMLAttributes } from "react";
+import { useEffect, type ComponentPropsWithRef } from "react";
 import { cn } from "@/utils";
 
 const baseField =
-  "w-full rounded-md border border-line-strong bg-surface px-3 text-base text-ink placeholder:text-ink-tertiary transition-colors focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/25 disabled:opacity-50";
+  "w-full rounded-lg border border-line-strong bg-surface px-3 text-[16px] md:text-base text-ink placeholder:text-ink-tertiary transition-colors focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/25 disabled:opacity-50";
 
-export function Input({ className, ...props }: InputHTMLAttributes<HTMLInputElement>) {
+export function Input({ className, ...props }: ComponentPropsWithRef<"input">) {
   return <input className={cn(baseField, "h-9", className)} {...props} />;
 }
 
-export function Textarea({ className, ...props }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
+export function Textarea({ className, ...props }: ComponentPropsWithRef<"textarea">) {
   return <textarea className={cn(baseField, "py-2 min-h-20 resize-y", className)} {...props} />;
 }
 
-export function Select({ className, ...props }: SelectHTMLAttributes<HTMLSelectElement>) {
+export function Select({ className, ...props }: ComponentPropsWithRef<"select">) {
   return (
     <select
       className={cn(baseField, "h-9 appearance-none bg-no-repeat pr-8", className)}
@@ -26,7 +26,7 @@ export function Select({ className, ...props }: SelectHTMLAttributes<HTMLSelectE
   );
 }
 
-export function Label({ className, ...props }: LabelHTMLAttributes<HTMLLabelElement>) {
+export function Label({ className, ...props }: ComponentPropsWithRef<"label">) {
   return (
     <label
       className={cn("mb-1.5 block text-sm font-medium text-ink-secondary", className)}

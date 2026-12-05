@@ -86,12 +86,12 @@ export function Switch({
       onCheckedChange={onCheckedChange}
       disabled={disabled}
       className={cn(
-        "relative h-[22px] w-[38px] shrink-0 rounded-full border border-transparent transition-colors duration-150",
-        checked ? "bg-brand" : "bg-line-strong",
+        "relative h-[26px] w-[44px] shrink-0 rounded-full border border-transparent transition-colors duration-150",
+        checked ? "bg-success" : "bg-line-strong",
         disabled && "cursor-not-allowed opacity-50",
       )}
     >
-      <RadixSwitch.Thumb className="block size-[18px] translate-x-[2px] rounded-full bg-white shadow-sm transition-transform duration-150 data-[state=checked]:translate-x-[18px]" />
+      <RadixSwitch.Thumb className="block size-[22px] translate-x-[1px] rounded-full bg-white shadow-sm transition-transform duration-150 data-[state=checked]:translate-x-[19px]" />
     </RadixSwitch.Root>
   );
 }
@@ -246,15 +246,15 @@ function useToaster() {
 export function Toaster() {
   const toasts = useToaster();
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-20 z-[70] flex flex-col items-center gap-2 px-4 sm:bottom-6 sm:items-end sm:px-6">
+    <div className="pointer-events-none fixed inset-x-0 bottom-24 z-[70] flex flex-col items-center gap-2 px-4 sm:bottom-6 sm:items-end sm:px-6">
       {toasts.map((t) => (
         <div
           key={t.id}
           className={cn(
-            "pointer-events-auto flex items-center gap-3 rounded-lg border px-3.5 py-2.5 text-base shadow-pop animate-pop-in",
+            "pointer-events-auto flex items-center gap-3 rounded-full border px-4 py-2 text-sm font-medium shadow-pop animate-pop-in backdrop-blur-xl",
             t.tone === "error"
               ? "border-danger/30 bg-danger-soft text-danger"
-              : "border-line bg-surface-raised text-ink",
+              : "border-line bg-surface-raised/95 text-ink",
           )}
         >
           <span>{t.message}</span>
@@ -286,9 +286,9 @@ export function SectionCard({
   className?: string;
 }) {
   return (
-    <section className={cn("rounded-xl border border-line bg-surface shadow-card", className)}>
+    <section className={cn("rounded-2xl border border-line/80 bg-surface shadow-card", className)}>
       {title ? (
-        <header className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
+        <header className="flex items-center justify-between gap-3 border-b border-line/80 px-4 py-3">
           <h2 className="text-base font-semibold text-ink">{title}</h2>
           {action}
         </header>

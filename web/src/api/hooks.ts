@@ -97,7 +97,7 @@ export function useStats() {
  * Cursor-paginated message list. The cursor is opaque; changing filters swaps
  * the queryKey, which resets pagination. Order is created_at DESC, id DESC.
  */
-export function useMessagesPage(params: MessageListParams) {
+export function useMessagesPage(params: MessageListParams, options?: { enabled?: boolean }) {
   return useInfiniteQuery({
     queryKey: queryKeys.messages(params),
     queryFn: ({ pageParam }) => listMessages({ ...params, cursor: pageParam }),
@@ -105,6 +105,7 @@ export function useMessagesPage(params: MessageListParams) {
     getNextPageParam: (lastPage) =>
       lastPage.meta.has_more && lastPage.meta.next_cursor ? lastPage.meta.next_cursor : undefined,
     placeholderData: (prev) => prev,
+    enabled: options?.enabled ?? true,
   });
 }
 

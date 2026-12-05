@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Archive, ArchiveRestore, BellOff, BellRing, Bot, ChevronLeft, Copy, SendHorizontal, Star, Trash2, User } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { Message, Priority } from "@/api/types";
@@ -70,30 +70,75 @@ export function MessageDetail({ message: listMessage, onBack, showBack }: Props)
   const channels = useChannels().data;
   const channelName = channels?.find((c) => c.slug === message.channel)?.name ?? message.channel;
 
-  const patch = (input: { status?: Message["status"]; starred?: boolean }) =>
-    update.mutate({ id: message.id, input });
+  const patch = (
+    input: { status?: Message["status"]; starred?: boolean },
+    successMessage?: string,
+  ) =>
+    update.mutate(
+      { id: message.id, input },
+      {
+        onSuccess: () => {
+          if (successMessage) toast(successMessage);
+        },
+        onError: () => toast(t("toast.actionFailed"), { tone: "error" }),
+      },
+    );
 
   const priorityVariant = PRIORITY_VARIANT[message.priority];
 
+  const handleToggleRead = () =>
+    patch(
+      { status: isUnread ? "read" : "unread" },
+      isUnread ? t("toast.markedRead") : t("toast.markedUnread"),
+    );
+
+  const handleToggleStar = () =>
+    patch(
+      { starred: !message.starred },
+      message.starred ? t("toast.unstarred") : t("toast.starred"),
+    );
+
+  const handleToggleArchive = () =>
+    patch(
+      { status: isArchived ? "unread" : "archived" },
+      isArchived ? t("toast.unarchived") : t("toast.archived"),
+    );
+
   return (
     <article className="flex h-full min-w-0 flex-col bg-surface">
-      <header className="border-b border-line px-4 pb-3 pt-3 md:px-6 md:pt-5">
-        {/* Row 1: back + source identity. Actions move to their own row below
-            on mobile so five 44px targets never fight the identity block for
-            width; on md+ they fit back onto one row. */}
-        <div className="flex items-start gap-1.5">
-          {showBack && onBack && (
-            <button
-              onClick={onBack}
-              className="-ml-2 mr-0.5 -mt-1.5 flex size-11 shrink-0 items-center justify-center rounded-full text-ink-secondary hover:bg-hover active:bg-active"
-              aria-label={t("detail.backToInbox")}
-            >
-              <ChevronLeft className="size-5" />
-            </button>
-          )}
-          <SourceAvatar source={message.source.name} className="mt-0.5 size-8 shrink-0 [&_svg]:size-4" />
+      {/* Mobile full-screen translucent navigation bar (replaces global TopBar + TabBar). */}
+      {showBack && onBack ? (
+        <div className="sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-line/80 bg-surface/85 px-2 pb-1.5 pt-[calc(env(safe-area-inset-top)+6px)] backdrop-blur-xl md:hidden">
+          <button
+            type="button"
+            onClick={onBack}
+            className="inline-flex h-10 items-center gap-0.5 rounded-full pl-1 pr-3 text-base font-medium text-brand hover:bg-hover active:bg-active"
+            aria-label={t("detail.backToInbox")}
+          >
+            <ChevronLeft className="size-5" />
+            <span>{t("nav.inbox")}</span>
+          </button>
+          <div className="flex items-center gap-0.5">
+            <HeaderActions
+              isUnread={isUnread}
+              isArchived={isArchived}
+              starred={message.starred}
+              updatePending={update.isPending}
+              removePending={remove.isPending}
+              onToggleRead={handleToggleRead}
+              onToggleStar={handleToggleStar}
+              onToggleArchive={handleToggleArchive}
+              onDelete={() => setConfirmDelete(true)}
+            />
+          </div>
+        </div>
+      ) : null}
+
+      <header className="border-b border-line px-4 pb-3 pt-3.5 md:px-6 md:pt-5">
+        <div className="flex items-start gap-2.5">
+          <SourceAvatar source={message.source.name} className="mt-0.5 size-9 shrink-0 rounded-xl [&_svg]:size-4" />
           <div className="min-w-0 flex-1 pt-0.5">
-            <div className="truncate text-base font-medium text-ink">{message.source.name}</div>
+            <div className="truncate text-base font-semibold text-ink">{message.source.name}</div>
             <div className="whitespace-nowrap text-xs text-ink-tertiary">
               {formatDateTime(message.created_at, timeFormat)}
             </div>
@@ -105,56 +150,24 @@ export function MessageDetail({ message: listMessage, onBack, showBack }: Props)
               starred={message.starred}
               updatePending={update.isPending}
               removePending={remove.isPending}
-              onToggleRead={() => {
-                patch({ status: isUnread ? "read" : "unread" });
-                toast(isUnread ? t("toast.markedRead") : t("toast.markedUnread"));
-              }}
-              onToggleStar={() => {
-                patch({ starred: !message.starred });
-                toast(message.starred ? t("toast.unstarred") : t("toast.starred"));
-              }}
-              onToggleArchive={() => {
-                patch({ status: isArchived ? "unread" : "archived" });
-                toast(isArchived ? t("toast.unarchived") : t("toast.archived"));
-              }}
+              onToggleRead={handleToggleRead}
+              onToggleStar={handleToggleStar}
+              onToggleArchive={handleToggleArchive}
               onDelete={() => setConfirmDelete(true)}
             />
           </div>
         </div>
 
-        <h1 className="mt-3 text-lg font-semibold leading-snug text-ink md:text-xl">
+        <h1 className="mt-3 text-lg font-bold leading-snug tracking-tight text-ink md:text-xl">
           {message.title}
         </h1>
 
-        {/* Row 2 (mobile only): the same actions, full-width tap row. */}
-        <div className="mt-1 flex items-center justify-end gap-0.5 md:hidden">
-          <HeaderActions
-            isUnread={isUnread}
-            isArchived={isArchived}
-            starred={message.starred}
-            updatePending={update.isPending}
-            removePending={remove.isPending}
-            onToggleRead={() => {
-              patch({ status: isUnread ? "read" : "unread" });
-              toast(isUnread ? t("toast.markedRead") : t("toast.markedUnread"));
-            }}
-            onToggleStar={() => {
-              patch({ starred: !message.starred });
-              toast(message.starred ? t("toast.unstarred") : t("toast.starred"));
-            }}
-            onToggleArchive={() => {
-              patch({ status: isArchived ? "unread" : "archived" });
-              toast(isArchived ? t("toast.unarchived") : t("toast.archived"));
-            }}
-            onDelete={() => setConfirmDelete(true)}
-          />
-        </div>
-
-        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
           <Badge variant={priorityVariant}>{t(PRIORITY_KEY[message.priority])}</Badge>
           <Badge>{channelName}</Badge>
           {isArchived && <Badge variant="neutral">{t("detail.archivedBadge")}</Badge>}
           <button
+            type="button"
             onClick={() => {
               navigator.clipboard?.writeText(message.id).then(
                 () => toast(t("toast.idCopied")),
@@ -165,7 +178,7 @@ export function MessageDetail({ message: listMessage, onBack, showBack }: Props)
             title={t("detail.copyIdTitle")}
           >
             <Copy className="size-3" />
-            {message.id}
+            <span className="max-w-[110px] truncate sm:max-w-none">{message.id}</span>
           </button>
         </div>
       </header>
@@ -182,9 +195,7 @@ export function MessageDetail({ message: listMessage, onBack, showBack }: Props)
           <AutoMarkRead messageId={message.id} onMark={() => patch({ status: "read" })} />
         )}
       </div>
-      {/* AppShell <main> already pads above the mobile tab bar; the composer
-          sits flush at the bottom of that box. */}
-      <ReplyComposer messageId={message.id} />
+      <ReplyComposer key={message.id} messageId={message.id} />
 
       <ConfirmDialog
         open={confirmDelete}
@@ -273,11 +284,12 @@ function ReplyThread({ messageId }: { messageId: string }) {
   );
 }
 
-/** Bottom-anchored reply input; Enter sends, Shift+Enter is a newline. */
+/** Bottom-anchored iOS Messages-style reply input; Enter sends (IME-safe), Shift+Enter inserts newline. */
 function ReplyComposer({ messageId }: { messageId: string }) {
   const t = useT();
   const qc = useQueryClient();
   const [draft, setDraft] = useState("");
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const submit = useCreateReply();
   const send = () => {
     const body = draft.trim();
@@ -287,6 +299,7 @@ function ReplyComposer({ messageId }: { messageId: string }) {
       {
         onSuccess: () => {
           setDraft("");
+          if (textareaRef.current) textareaRef.current.style.height = "";
           void qc.invalidateQueries({ queryKey: ["message", messageId, "replies"] });
         },
         onError: () => toast(t("toast.actionFailed"), { tone: "error" }),
@@ -294,36 +307,35 @@ function ReplyComposer({ messageId }: { messageId: string }) {
     );
   };
   return (
-    <div className="border-t border-line px-4 py-3 md:px-6">
+    <div className="border-t border-line/80 bg-surface/90 px-3 pt-2.5 pb-[calc(env(safe-area-inset-bottom)+10px)] backdrop-blur-xl md:px-6 md:py-3">
       <div className="flex items-end gap-2">
         <Textarea
+          ref={textareaRef}
           value={draft}
           onChange={(e) => {
             setDraft(e.target.value);
-            // Auto-grow up to the max height; falls back gracefully where
-            // field-sizing is unsupported (the box just stays at min height).
             const el = e.currentTarget;
             el.style.height = "auto";
             el.style.height = Math.min(el.scrollHeight, 160) + "px";
           }}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) {
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
               send();
             }
           }}
           placeholder={t("detail.replyPlaceholder")}
           rows={1}
-          className="max-h-40 min-h-11 flex-1 resize-none"
+          className="max-h-40 min-h-10 flex-1 resize-none rounded-2xl bg-bg/70 px-3.5 py-2"
         />
         <Button
           variant="primary"
           disabled={!draft.trim() || submit.isPending}
           onClick={send}
-          className="size-11 shrink-0 p-0"
+          className="size-10 shrink-0 rounded-full p-0"
           aria-label={t("detail.replySend")}
         >
-          <SendHorizontal className="size-5" />
+          <SendHorizontal className="size-4" />
         </Button>
       </div>
     </div>
@@ -356,7 +368,7 @@ function HeaderActions({
   return (
     <>
       <IconButton
-        label={isUnread ? t("detail.markUnread") : t("detail.markRead")}
+        label={isUnread ? t("detail.markRead") : t("detail.markUnread")}
         disabled={updatePending}
         onClick={onToggleRead}
       >

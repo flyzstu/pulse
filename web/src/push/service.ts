@@ -1,7 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { getVapidPublicKey } from "@/api/push";
-import { detectPlatform, getInstallationId, registerDevice } from "@/api/devices";
-import { deletePushSubscription, listPushSubscriptions } from "@/api/push";
+import { deletePushSubscription, getVapidPublicKey, listPushSubscriptions, upsertPushSubscription } from "@/api/push";
+import { detectPlatform, getInstallationId, listDevices, registerDevice } from "@/api/devices";
 import { queryKeys } from "@/api/hooks";
 import { ensureServiceWorker } from "./sw";
 import { permissionKey } from "./capability";
@@ -57,7 +56,6 @@ export function usePushFlow() {
     const installationId = getInstallationId();
     let deviceId: string | null = null;
     try {
-      const { listDevices } = await import("@/api/devices");
       const devices = await listDevices();
       deviceId = devices.find((d) => d.installation_id === installationId)?.id ?? null;
       if (!deviceId) {
@@ -101,7 +99,6 @@ export function usePushFlow() {
     }
 
     try {
-      const { upsertPushSubscription } = await import("@/api/push");
       await upsertPushSubscription(deviceId, payload);
       void qc.invalidateQueries({ queryKey: queryKeys.pushSubscriptions });
       return { ok: true };
