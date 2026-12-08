@@ -2,7 +2,7 @@
 import { clientsClaim } from "workbox-core";
 import { precacheAndRoute, cleanupOutdatedCaches } from "workbox-precaching";
 import { registerRoute } from "workbox-routing";
-import { CacheFirst } from "workbox-strategies";
+import { CacheFirst, NetworkFirst } from "workbox-strategies";
 import { ExpirationPlugin } from "workbox-expiration";
 
 declare const self: ServiceWorkerGlobalScope & {
@@ -21,8 +21,46 @@ registerRoute(
   }),
 );
 
+// API GETs: network-first with a 3s timeout. Online always wins (fresh data);
+// offline or slow networks fall back to the last synced response so the
+// inbox stays readable without connectivity. Excluded: /api/v1/events
+// (transient replay pages), /api/v1/session (the auth gate must never be
+// served stale — an offline reload would fake a logged-in shell), and any
+// ?q= search (keeps search terms out of the disk cache and stops one search
+// from flushing the LRU). Same-origin only.
+registerRoute(
+  ({ url, request }) =>
+    request.method === "GET" &&
+    url.origin === self.location.origin &&
+    url.pathname.startsWith("/api/v1/") &&
+    !url.pathname.startsWith("/api/v1/events") &&
+    !url.pathname.startsWith("/api/v1/session") &&
+    !url.searchParams.has("q"),
+  new NetworkFirst({
+    cacheName: "pulse-api",
+    networkTimeoutSeconds: 3,
+    plugins: [new ExpirationPlugin({ maxEntries: 120, maxAgeSeconds: 24 * 3600 })],
+  }),
+);
+
 self.skipWaiting();
 clientsClaim();
+
+/**
+ * Realtime state reported per client tab (see providers.tsx). Push
+ * suppression may only trust a focused tab that is actually WS-connected —
+ * otherwise the in-app delivery the suppression assumes never happens and
+ * the message is silently dropped.
+ */
+const realtimeByClient = new Map<string, boolean>();
+
+self.addEventListener("message", (event: ExtendableMessageEvent) => {
+  const sender = (event.source as Client | null)?.id;
+  const data = event.data as { type?: string; connected?: boolean } | undefined;
+  if (sender && data?.type === "realtime") {
+    realtimeByClient.set(sender, data.connected === true);
+  }
+});
 
 /* ------------------------------- Web Push --------------------------------- */
 
@@ -43,13 +81,21 @@ self.addEventListener("push", (event: PushEvent) => {
   }
   const messageId = payload.message_id ?? payload.messageId;
   event.waitUntil(
-    self.registration.showNotification(payload.title ?? "Pulse", {
-      body: payload.body ?? "New message",
-      tag: messageId ?? "pulse",
-      data: { message_id: messageId },
-      icon: "/icons/icon-192.png",
-      badge: "/icons/icon-192.png",
-    }),
+    (async () => {
+      // Foregrounded app with a live realtime channel: the WebSocket already
+      // delivers the message in-app — a system notification would duplicate
+      // it. A focused but disconnected tab gets no in-app delivery, so it
+      // must not suppress.
+      const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      if (windows.some((client) => client.focused && realtimeByClient.get(client.id) === true)) return;
+      await self.registration.showNotification(payload.title ?? "Pulse", {
+        body: payload.body ?? "New message",
+        tag: messageId ?? "pulse",
+        data: { message_id: messageId },
+        icon: "/icons/icon-192.png",
+        badge: "/icons/icon-192.png",
+      });
+    })(),
   );
 });
 

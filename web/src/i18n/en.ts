@@ -392,6 +392,9 @@ export const en = {
 
   "common.retry": "Retry",
 
+  "error.loadFailed": "Page failed to load",
+  "error.retryHint": "Possibly a flaky network or a fresh app update — tap retry.",
+
   "auth.checking": "Connecting to Pulse…",
   "auth.unauthenticatedTitle": "Sign-in required",
   "auth.ssoLogin": "Sign in with SSO",

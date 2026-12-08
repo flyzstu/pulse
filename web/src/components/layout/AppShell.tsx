@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { Outlet, useLocation } from "react-router";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { MobileTopBar } from "@/components/layout/MobileTopBar";
@@ -6,6 +6,7 @@ import { MobileTabBar } from "@/components/layout/MobileTabBar";
 import { useViewportMode } from "@/hooks/useViewportMode";
 import { useUi } from "@/stores/ui";
 import { useStats } from "@/api/hooks";
+import { Spinner } from "@/components/ui/primitives";
 import { cn } from "@/utils";
 /**
  * Responsive application frame.
@@ -51,7 +52,15 @@ export function AppShell() {
                 ),
           )}
         >
-          <Outlet context={{ searchOpen, setSearchOpen }} />
+          <Suspense
+            fallback={
+              <div className="flex h-full items-center justify-center">
+                <Spinner className="size-6 text-ink-tertiary" />
+              </div>
+            }
+          >
+            <Outlet context={{ searchOpen, setSearchOpen }} />
+          </Suspense>
         </main>
       </div>
 

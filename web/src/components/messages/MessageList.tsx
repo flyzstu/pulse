@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Archive, BellOff, Inbox, RotateCw, Search, Star } from "lucide-react";
 import { useInbox, type InboxView } from "@/stores/inbox";
 import { useLocalPrefs } from "@/stores/settings";
@@ -6,6 +6,7 @@ import { useChannels, useMessagesPage, useUpdateMessage } from "@/api/hooks";
 import { useInboxParams } from "@/pages/inbox/useInboxParams";
 import { MessageListItem } from "@/components/messages/MessageListItem";
 import { FilterBar, SearchInput } from "@/components/messages/FilterBar";
+import { Spinner } from "@/components/ui/primitives";
 import { EmptyState } from "@/components/common/EmptyState";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/stores/toasts";
@@ -114,6 +115,36 @@ export function MessageList({ selectedId, onSelect, variant }: Props) {
 
   const titleKey: TKey = `list.title.${view}` as TKey;
 
+  // Touch UX: auto-fetch the next page as the sentinel nears the viewport
+  // (200px early) instead of requiring a manual "load more" tap.
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
+  const loadedRef = useRef(0);
+  loadedRef.current = items.length;
+  // Contract guard: a misbehaving server (has_more with an empty page) must
+  // not turn the sentinel into an endless fetch loop. Reset on filter change.
+  const exhaustedRef = useRef(false);
+  const filterKey = `${view}|${params.channel}|${params.priority}|${params.q ?? ""}`;
+  useEffect(() => {
+    exhaustedRef.current = false;
+  }, [filterKey]);
+  useEffect(() => {
+    const el = loadMoreRef.current;
+    if (!el || !hasMore) return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((e) => e.isIntersecting) || exhaustedRef.current) return;
+        if (query.isFetchingNextPage) return;
+        const before = loadedRef.current;
+        void query.fetchNextPage().then(() => {
+          if (loadedRef.current === before) exhaustedRef.current = true;
+        });
+      },
+      { rootMargin: "200px" },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [hasMore, query.isFetchingNextPage, query.fetchNextPage, query.isError]);
+
   return (
     <div
       className={cn(
@@ -201,15 +232,8 @@ export function MessageList({ selectedId, onSelect, variant }: Props) {
               ))}
             </ul>
             {hasMore && (
-              <div className="flex justify-center py-3">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={query.isFetchingNextPage}
-                  onClick={() => void query.fetchNextPage()}
-                >
-                  {query.isFetchingNextPage ? t("list.loadingMore") : t("list.loadMore")}
-                </Button>
+              <div ref={loadMoreRef} className="flex justify-center py-3">
+                <Spinner className="size-5" />
               </div>
             )}
             {!hasMore && totalLoaded > 0 && (

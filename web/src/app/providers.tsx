@@ -12,7 +12,9 @@ import type { WsServerEvent } from "@/api/types";
 
 export const queryClient = new QueryClient({
   defaultOptions: {
-    queries: { retry: 1, refetchOnWindowFocus: true, refetchOnReconnect: true },
+    // staleTime keeps resume-from-background from refetching every query at
+    // once; the WebSocket (resume / replay / resync) keeps caches fresh.
+    queries: { retry: 1, refetchOnWindowFocus: true, refetchOnReconnect: true, staleTime: 30_000 },
     mutations: { retry: 0 },
   },
 });
@@ -191,6 +193,15 @@ function AuthenticatedApp() {
   // Expose connection state to the UI stores the layout already consumes.
   useEffect(() => {
     document.documentElement.dataset.realtime = status;
+  }, [status]);
+
+  // Relay this tab's realtime state to the service worker: push suppression
+  // (sw.ts) may only skip a notification when THIS tab is focused AND live.
+  useEffect(() => {
+    navigator.serviceWorker?.controller?.postMessage({
+      type: "realtime",
+      connected: status === "connected",
+    });
   }, [status]);
 
   return <RouterProvider router={router} />;

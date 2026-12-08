@@ -94,11 +94,41 @@ class RealtimeEngine {
   private pongTimer: number | null = null;
   private seenEventIds = new Set<string>();
   private resyncPending = false;
+  /** Ticket fetch / socket creation in flight — dedupes wake-up reconnects. */
+  private connecting = false;
+  private lifecycleBound = false;
+  /** Invalidates in-flight connect attempts (watchdog / stop races). */
+  private connectGeneration = 0;
 
   start() {
     this.closedByUser = false;
+    this.bindLifecycle();
     this.connect();
   }
+
+  /**
+   * Mobile browsers drop the socket when the app backgrounds; on resume the
+   * backoff timer (up to 30s) would stall the first sync. Foreground and
+   * network-regain events reconnect immediately.
+   */
+  private bindLifecycle() {
+    if (this.lifecycleBound) return;
+    this.lifecycleBound = true;
+    window.addEventListener("online", this.wakeReconnect);
+    document.addEventListener("visibilitychange", this.wakeReconnect);
+  }
+
+  private wakeReconnect = () => {
+    if (this.closedByUser || document.visibilityState === "hidden") return;
+    const alive = this.socket !== null && this.socket.readyState <= WebSocket.OPEN;
+    if (alive || this.connecting) return;
+    if (this.reconnectTimer !== null) {
+      window.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    this.attempt = 0;
+    this.connect();
+  };
 
   stop() {
     this.closedByUser = true;
@@ -127,6 +157,8 @@ class RealtimeEngine {
     this.socket?.close();
     this.socket = null;
     this.attempt = 0;
+    this.connecting = false;
+    this.connectGeneration++;
   }
 
   private scheduleReconnect() {
@@ -143,14 +175,35 @@ class RealtimeEngine {
   }
 
   private async connect() {
-    if (this.closedByUser) return;
+    if (this.closedByUser || this.connecting) return;
+    this.connecting = true;
+    const generation = ++this.connectGeneration;
     useRealtime.setState({ status: "connecting" });
+    // The ticket request has no fetch timeout; on a black-holed network it
+    // can hang far past the old 30s backoff cap. Cap the ticket phase here;
+    // a superseded attempt's late result is discarded via its generation.
+    const watchdog = window.setTimeout(() => {
+      if (generation !== this.connectGeneration) return;
+      this.connecting = false;
+      this.scheduleReconnect();
+    }, 15_000);
+    const settle = () => window.clearTimeout(watchdog);
     let url: string;
     try {
       const { ticket } = await createWebSocketTicket();
       url = buildWebSocketUrl(ticket);
     } catch {
+      settle();
+      if (generation !== this.connectGeneration) return;
+      this.connecting = false;
       this.scheduleReconnect();
+      return;
+    }
+    if (generation !== this.connectGeneration) return; // watchdog superseded us
+    // stop() may have run while the ticket request was in flight.
+    if (this.closedByUser) {
+      settle();
+      this.connecting = false;
       return;
     }
 
@@ -158,9 +211,13 @@ class RealtimeEngine {
     try {
       socket = new WebSocket(url);
     } catch {
+      settle();
+      this.connecting = false;
       this.scheduleReconnect();
       return;
     }
+    settle();
+    this.connecting = false;
     this.socket = socket;
 
     socket.onopen = () => {
@@ -171,10 +228,19 @@ class RealtimeEngine {
     socket.onmessage = (raw) => this.handleFrame(String(raw.data));
 
     socket.onclose = () => {
-      this.socket = null;
-      if (this.pingTimer !== null) window.clearInterval(this.pingTimer);
-      this.pingTimer = null;
-      if (!this.closedByUser) {
+      // Resume race: the pong-timeout kill on a stale socket can land after
+      // the wake-up reconnect already opened a new one. Only the current
+      // socket may clear the shared reference and timers, and a stale close
+      // must not spawn a parallel reconnect chain.
+      const current = this.socket === socket;
+      if (current) {
+        this.socket = null;
+        if (this.pingTimer !== null) window.clearInterval(this.pingTimer);
+        this.pingTimer = null;
+        if (this.pongTimer !== null) window.clearTimeout(this.pongTimer);
+        this.pongTimer = null;
+      }
+      if (!this.closedByUser && (current || this.socket === null)) {
         useRealtime.setState({ status: "disconnected" });
         this.scheduleReconnect();
       }

@@ -4,7 +4,36 @@ import { AppShell } from "@/components/layout/AppShell";
 import { InboxPage } from "@/pages/inbox/InboxPage";
 import { Spinner } from "@/components/ui/primitives";
 import { Button } from "@/components/ui/button";
+import { useT } from "@/i18n";
 
+/**
+ * Without an errorElement, a failed lazy-chunk load (deploy race with the
+ * SW's cleanupOutdatedCaches, or a first-install weak network) bubbles to
+ * react-router's default error page and replaces the whole app — no way
+ * back on an installed PWA.
+ */
+function RouteErrorFallback() {
+  const t = useT();
+  const err = useRouteError();
+  const message = err instanceof Error ? err.message : String(err ?? "");
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center">
+      <p className="text-base font-medium text-ink">{t("error.loadFailed")}</p>
+      {message ? (
+        <p className="max-w-72 break-words text-sm text-ink-secondary">{message}</p>
+      ) : (
+        <p className="max-w-72 text-sm text-ink-secondary">{t("error.retryHint")}</p>
+      )}
+      <Button variant="secondary" className="mt-2" onClick={() => window.location.reload()}>
+        {t("common.retry")}
+      </Button>
+    </div>
+  );
+}
+
+// Route-level code splitting: Inbox stays in the entry chunk (first screen);
+// the rest load on first navigation. All chunks are SW-precached, so
+// navigation hits the cache, not the network.
 const OverviewPage = lazy(() =>
   import("@/pages/overview/OverviewPage").then((m) => ({ default: m.OverviewPage })),
 );
@@ -17,7 +46,6 @@ const DevicesPage = lazy(() =>
 const SettingsPage = lazy(() =>
   import("@/pages/settings/SettingsPage").then((m) => ({ default: m.SettingsPage })),
 );
-
 function LazyRoute({ children }: { children: React.ReactNode }) {
   return (
     <Suspense
@@ -29,29 +57,6 @@ function LazyRoute({ children }: { children: React.ReactNode }) {
     >
       {children}
     </Suspense>
-  );
-}
-
-function RouteErrorFallback() {
-  const err = useRouteError();
-  const message = err instanceof Error ? err.message : String(err ?? "");
-  return (
-    <div className="flex h-dvh items-center justify-center bg-bg px-6">
-      <div className="w-full max-w-sm rounded-2xl border border-line bg-surface p-6 text-center shadow-card">
-        <h1 className="text-lg font-semibold text-ink">页面加载出错</h1>
-        {message ? (
-          <p className="mt-1.5 break-words text-sm text-ink-secondary">{message}</p>
-        ) : null}
-        <div className="mt-4 flex justify-center gap-2">
-          <Button variant="primary" size="sm" onClick={() => window.location.reload()}>
-            重新加载
-          </Button>
-          <Button variant="secondary" size="sm" onClick={() => window.location.assign("/inbox")}>
-            返回收件箱
-          </Button>
-        </div>
-      </div>
-    </div>
   );
 }
 

@@ -347,6 +347,9 @@ export const zh: Record<TKey, string> = {
 
   "common.retry": "重试",
 
+  "error.loadFailed": "页面加载失败",
+  "error.retryHint": "可能是网络波动或应用刚完成更新，点击重试。",
+
   "auth.checking": "正在连接 Pulse…",
   "auth.unauthenticatedTitle": "需要登录",
   "auth.ssoLogin": "通过 SSO 登录",

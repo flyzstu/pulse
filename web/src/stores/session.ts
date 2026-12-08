@@ -26,6 +26,30 @@ interface SessionState {
 const AUTH_MODE_FALLBACK: AuthInfo = { mode: "token", login_url: "" };
 
 /**
+ * Shared-device hygiene: wipe the SW runtime caches (message bodies, images)
+ * and the react-query memory cache so the next user of this browser profile
+ * can never read the previous account's data — online or off.
+ */
+async function purgeUserData(): Promise<void> {
+  try {
+    if ("caches" in window) {
+      for (const name of await caches.keys()) {
+        if (name === "pulse-api" || name === "pulse-images") await caches.delete(name);
+      }
+    }
+  } catch {
+    // Storage unavailable or already gone.
+  }
+  try {
+    // Dynamic import: providers.tsx imports this store (cycle otherwise).
+    const { queryClient } = await import("@/app/providers");
+    queryClient.clear();
+  } catch {
+    // Nothing to clear.
+  }
+}
+
+/**
  * Session gate. The deployment decides how sign-in happens:
  * - `oidc`: the app redirects to the backend's /api/v1/auth/login endpoint;
  * - `token`: a session cookie was established out-of-band (development).
@@ -34,6 +58,7 @@ export const useSession = create<SessionState>()((set, get) => {
   // 401 responses anywhere in the app flip the gate.
   setUnauthorizedHandler(() => {
     set({ phase: "unauthenticated", session: null });
+    void purgeUserData();
     void getAuthInfo()
       .then((info) => set({ authMode: info.mode, loginUrl: info.login_url || null }))
       .catch(() => undefined);
@@ -81,6 +106,8 @@ export const useSession = create<SessionState>()((set, get) => {
 
     logout: async () => {
       if (get().authMode === "oidc") {
+        // Purge before the hard redirect — this page dies afterwards.
+        await purgeUserData();
         set({ phase: "unauthenticated", session: null });
         // Revokes the local session and performs RP-initiated logout at the IdP.
         window.location.assign("/api/v1/auth/logout");
@@ -90,6 +117,7 @@ export const useSession = create<SessionState>()((set, get) => {
         await apiLogout();
       } finally {
         set({ phase: "unauthenticated", session: null });
+        void purgeUserData();
       }
     },
   };

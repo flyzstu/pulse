@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { Component, lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from "react";
 import { useNavigate, useParams, useOutletContext, useLocation } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { useViewportMode } from "@/hooks/useViewportMode";
@@ -7,7 +7,6 @@ import { useChannels, useMessagesPage, useMessage } from "@/api/hooks";
 import { useInbox } from "@/stores/inbox";
 import { useInboxParams } from "@/pages/inbox/useInboxParams";
 import { MessageList } from "@/components/messages/MessageList";
-import { MessageDetail } from "@/components/messages/MessageDetail";
 import { MobileInboxToolbar } from "@/components/messages/MobileInboxToolbar";
 import { SearchInput } from "@/components/messages/FilterBar";
 import { Modal, Spinner } from "@/components/ui/primitives";
@@ -77,6 +76,52 @@ export function InboxPage() {
 
 /* --------------------------------- desktop -------------------------------- */
 
+// Detail chunk (react-markdown et al.) loads on first open, not at app boot.
+const MessageDetail = lazy(() =>
+  import("@/components/messages/MessageDetail").then((m) => ({ default: m.MessageDetail })),
+);
+
+/** Keeps a failed detail chunk from tearing down the whole route tree. */
+class DetailErrorBoundary extends Component<
+  { children: ReactNode; fallback: ReactNode },
+  { error: boolean }
+> {
+  state = { error: false };
+  static getDerivedStateFromError() {
+    return { error: true };
+  }
+  render() {
+    return this.state.error ? this.props.fallback : this.props.children;
+  }
+}
+
+/** Suspense wrapper so the detail chunk never blocks the list. */
+function Detail(props: { message?: Message; onBack?: () => void; showBack?: boolean }) {
+  const t = useT();
+  return (
+    <DetailErrorBoundary
+      fallback={
+        <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center">
+          <p className="text-base font-medium text-ink">{t("error.loadFailed")}</p>
+          <Button variant="secondary" size="sm" onClick={() => window.location.reload()}>
+            {t("common.retry")}
+          </Button>
+        </div>
+      }
+    >
+      <Suspense
+        fallback={
+          <div className="flex h-full items-center justify-center text-ink-tertiary">
+            <Spinner />
+          </div>
+        }
+      >
+        <MessageDetail {...props} />
+      </Suspense>
+    </DetailErrorBoundary>
+  );
+}
+
 function DesktopInbox({
   messageId,
   selectedId,
@@ -116,7 +161,7 @@ function DesktopInbox({
       </div>
       <div className="min-w-0 flex-1">
         {selected ? (
-          <MessageDetail message={selected} />
+          <Detail message={selected} />
         ) : selectedIdResolved ? (
           <DetailFallback id={selectedIdResolved} />
         ) : (
@@ -153,7 +198,7 @@ function DetailFallback({ id }: { id: string }) {
       </div>
     );
   }
-  return <MessageDetail message={query.data} />;
+  return <Detail message={query.data} />;
 }
 
 /* ---------------------------- mobile detail route --------------------------- */
@@ -165,7 +210,7 @@ function DetailRouteLoader({ id, onBack }: { id: string; onBack: () => void }) {
   const cached = readCachedMessages(qc, params).find((m) => m.id === id);
   const query = useMessage(cached ? null : id);
 
-  if (cached) return <MessageDetail message={cached} showBack onBack={onBack} />;
+  if (cached) return <Detail message={cached} showBack onBack={onBack} />;
 
   if (query.isLoading) {
     return (
@@ -185,7 +230,7 @@ function DetailRouteLoader({ id, onBack }: { id: string; onBack: () => void }) {
       </div>
     );
   }
-  return <MessageDetail message={query.data} showBack onBack={onBack} />;
+  return <Detail message={query.data} showBack onBack={onBack} />;
 }
 
 /* ------------------------- mobile filter bottom sheet ------------------------ */
