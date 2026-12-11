@@ -57,7 +57,7 @@ spec:
             - name: PULSE_MIGRATIONS_DIR
               value: /app/migrations
             - name: PULSE_VERSION
-              value: v0.6.1
+              value: v0.6.2
             - name: PULSE_LOG_LEVEL
               value: info
           readinessProbe:

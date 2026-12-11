@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -321,6 +322,7 @@ func testDevice(db *pgxpool.Pool, vapidPublicKey, vapidPrivateKey, vapidSubject,
 		"channel":    "test",
 	})
 	if err := push.Send(ctx, endpoint, p256dh, auth, string(payloadBytes), vapidSubject, vapidPublicKey, vapidPrivateKey); err != nil {
+		slog.Warn("device test push failed", "device_id", dev.ID, "error", err)
 		writeError(w, r, 422, "test_failed", "Web Push 测试失败: "+err.Error())
 		return
 	}

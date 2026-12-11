@@ -22,6 +22,17 @@ export function systemLocale(): Locale {
  * Preference comes from local prefs ("system" | "en" | "zh"); "system"
  * follows the browser language. Also keeps <html lang> in sync.
  */
+type ExtractVars<S extends string> =
+  S extends `${string}{${infer Var}}${infer Rest}`
+    ? (Var extends "" | `${string} ${string}` ? never : Var) | ExtractVars<Rest>
+    : never;
+
+type VarsFor<K extends TKey> = [TKey] extends [K]
+  ? [vars?: Record<string, string | number>]
+  : [ExtractVars<(typeof en)[K]>] extends [never]
+    ? []
+    : [vars: Record<ExtractVars<(typeof en)[K]>, string | number>];
+
 export function useT() {
   const pref = useLocalPrefs((s) => s.language);
   const locale: Locale = pref === "system" ? systemLocale() : pref;
@@ -31,8 +42,9 @@ export function useT() {
   }, [locale]);
 
   return useCallback(
-    (key: TKey, vars?: Record<string, string | number>) => {
-      let text = dicts[locale][key] ?? en[key];
+    <K extends TKey>(key: K, ...rest: VarsFor<K>): string => {
+      let text: string = dicts[locale][key] ?? en[key];
+      const vars = rest[0] as Record<string, string | number> | undefined;
       if (vars) {
         for (const [name, value] of Object.entries(vars)) {
           text = text.replace(new RegExp(`\\{${name}\\}`, "g"), String(value));

@@ -149,9 +149,10 @@ export function ChannelsPage() {
         destructive
         onConfirm={() => {
           if (!deleting) return;
-          deleteChannel.mutate(deleting.id, {
+          const target = deleting;
+          deleteChannel.mutate(target.id, {
             onSuccess: () => {
-              toast(t("toast.chDeleted"));
+              toast(t("toast.chDeleted", { n: target.name }));
               setDeleting(null);
             },
             onError: (err) =>

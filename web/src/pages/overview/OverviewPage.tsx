@@ -32,7 +32,7 @@ export function OverviewPage() {
     { label: t("ov.total"), value: stats.data?.total ?? 0 },
     { label: t("ov.today"), value: todayDisplay },
     { label: t("ov.unread"), value: stats.data?.unread ?? 0 },
-    { label: t("ov.channelsCount"), value: channels.length },
+    { label: t("ch.title"), value: channels.length },
   ];
 
   return (

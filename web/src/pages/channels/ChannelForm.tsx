@@ -91,7 +91,7 @@ export function ChannelForm({
         },
         {
           onSuccess: (detail) => {
-            toast(t("toast.chUpdated"));
+            toast(t("toast.chUpdated", { n: detail.channel.name }));
             onCreated?.(detail);
             onOpenChange(false);
           },
@@ -120,7 +120,7 @@ export function ChannelForm({
     };
     createChannel.mutate(payload, {
       onSuccess: (detail) => {
-        toast(t("toast.chCreated"));
+        toast(t("toast.chCreated", { n: detail.channel.name }));
         onCreated?.(detail);
         onOpenChange(false);
       },

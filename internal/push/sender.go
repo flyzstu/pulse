@@ -59,7 +59,14 @@ func sendWith(ctx context.Context, endpoint, p256dh, auth, payload, subject, pub
 	client := newHTTPClient(transport)
 	defer transport.base.CloseIdleConnections()
 	subscription := &webpush.Subscription{Endpoint: endpoint, Keys: webpush.Keys{P256dh: p256dh, Auth: auth}}
-	response, err := webpush.SendNotificationWithContext(ctx, []byte(payload), subscription, &webpush.Options{Subscriber: subject, VAPIDPublicKey: publicKey, VAPIDPrivateKey: privateKey, HTTPClient: client})
+	response, err := webpush.SendNotificationWithContext(ctx, []byte(payload), subscription, &webpush.Options{
+		Subscriber:      subject,
+		VAPIDPublicKey:  publicKey,
+		VAPIDPrivateKey: privateKey,
+		TTL:             86400,
+		Urgency:         webpush.UrgencyNormal,
+		HTTPClient:      client,
+	})
 	if err != nil {
 		return err
 	}
@@ -69,7 +76,17 @@ func sendWith(ctx context.Context, endpoint, p256dh, auth, payload, subject, pub
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		body, _ := io.ReadAll(io.LimitReader(response.Body, 512))
-		return fmt.Errorf("push service rejected notification (HTTP %d): %s", response.StatusCode, strings.TrimSpace(string(body)))
+		detail := strings.TrimSpace(string(body))
+		if detail == "" {
+			var headers []string
+			for _, h := range []string{"X-WNS-Error-Description", "X-WNS-Status", "X-WNS-NotificationStatus"} {
+				if v := strings.TrimSpace(response.Header.Get(h)); v != "" {
+					headers = append(headers, h+"="+v)
+				}
+			}
+			detail = strings.Join(headers, ", ")
+		}
+		return fmt.Errorf("push service rejected notification (HTTP %d): %s", response.StatusCode, detail)
 	}
 	return nil
 }
