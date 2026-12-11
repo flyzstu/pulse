@@ -2,6 +2,7 @@ package integration
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -9,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 func TestMessageRepliesAgentFlow(t *testing.T) {
@@ -216,5 +219,51 @@ func TestMessageRepliesSessionOnly(t *testing.T) {
 		t.Fatalf("list reply_count=%v", msgs)
 	}
 
+}
+
+// A channel token must only reply to / list replies of its own channel's
+// messages; foreign message ids look like 404s to prevent cross-channel
+// probing.
+func TestMessageRepliesCrossChannel(t *testing.T) {
+	rig := newTestRig(t)
+	created := rig.postMessage(rig.apiKey, fmt.Sprintf("it-%d", time.Now().UnixNano()), `{"title":"own"}`)
+	parentID := rig.messageID(created).String()
+
+	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
+	otherSlug := "other-" + suffix
+	otherAPIKey := "other_" + suffix
+	hash := sha256.Sum256([]byte(otherAPIKey))
+	ctx := context.Background()
+	var otherChannelID, otherTokenID uuid.UUID
+	if err := rig.pool.QueryRow(ctx,
+		`INSERT INTO channels(slug,name,push_enabled,push_scope) VALUES($1,$2,true,'all') RETURNING id`,
+		otherSlug, "Other "+suffix).Scan(&otherChannelID); err != nil {
+		t.Fatalf("create other channel: %v", err)
+	}
+	if err := rig.pool.QueryRow(ctx,
+		`INSERT INTO channel_tokens(channel_id,label,key_hash,key_prefix) VALUES($1,$2,$3,$4) RETURNING id`,
+		otherChannelID, "other", hash[:], otherAPIKey[:12]).Scan(&otherTokenID); err != nil {
+		t.Fatalf("create other token: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = rig.pool.Exec(context.Background(), `DELETE FROM channel_tokens WHERE id=$1`, otherTokenID)
+		_, _ = rig.pool.Exec(context.Background(), `DELETE FROM channels WHERE id=$1`, otherChannelID)
+	})
+
+	// Cross-channel create and list are indistinguishable from a missing message.
+	if status, body, _ := rig.replyWithToken(otherAPIKey, parentID, `{"body":"cross"}`); status != http.StatusNotFound || errorCode(body) != "not_found" {
+		t.Fatalf("cross-channel create status=%d body=%v", status, body)
+	}
+	if status, body, _ := rig.replyListWithToken(otherAPIKey, parentID, ""); status != http.StatusNotFound || errorCode(body) != "not_found" {
+		t.Fatalf("cross-channel list status=%d body=%v", status, body)
+	}
+
+	// The owning channel still works for both endpoints.
+	if status, _, raw := rig.replyWithToken(rig.apiKey, parentID, `{"body":"same channel"}`); status != http.StatusCreated {
+		t.Fatalf("own-channel create status=%d raw=%s", status, raw)
+	}
+	if status, _, raw := rig.replyListWithToken(rig.apiKey, parentID, ""); status != http.StatusOK {
+		t.Fatalf("own-channel list status=%d raw=%s", status, raw)
+	}
 }
 

@@ -12,7 +12,7 @@ import { useInbox } from "@/stores/inbox";
 import { toast } from "@/stores/toasts";
 import { useT } from "@/i18n";
 import { timeAgo } from "@/utils";
-import type { Channel, ChannelDetail } from "@/api/types";
+import type { Channel, ChannelDetail, CreatedChannelToken } from "@/api/types";
 import { ChannelForm } from "@/pages/channels/ChannelForm";
 import { ChannelDetail as ChannelDetailPanel } from "@/pages/channels/ChannelDetail";
 
@@ -26,6 +26,7 @@ export function ChannelsPage() {
   const [detailId, setDetailId] = useState<string | null>(null);
   const [editing, setEditing] = useState<Channel | null>(null);
   const [deleting, setDeleting] = useState<Channel | null>(null);
+  const [createdToken, setCreatedToken] = useState<CreatedChannelToken | null>(null);
 
   const viewMessages = (slug: string) => {
     useInbox.getState().setFilters({ channel: slug });
@@ -114,6 +115,7 @@ export function ChannelsPage() {
         onCreated={(detail: ChannelDetail) => {
           setCreating(false);
           setDetailId(detail.channel.id);
+          if (detail.token) setCreatedToken(detail.token);
         }}
       />
 
@@ -129,7 +131,13 @@ export function ChannelsPage() {
         key={detailId ?? "channel-detail-idle"}
         channelId={detailId}
         open={Boolean(detailId)}
-        onOpenChange={(open) => !open && setDetailId(null)}
+        initialToken={createdToken}
+        onOpenChange={(open) => {
+          if (!open) {
+            setDetailId(null);
+            setCreatedToken(null);
+          }
+        }}
       />
 
       <ConfirmDialog

@@ -3,6 +3,7 @@ package httpapi
 import (
 	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -28,6 +29,9 @@ func TestNormalizeDestinationInput(t *testing.T) {
 		{"config is array", destinationInput{Type: "bark", Config: json.RawMessage(`[]`)}, true, "", "", "", ""},
 		{"config is null", destinationInput{Type: "bark", Config: json.RawMessage(`null`)}, true, "", "", "", ""},
 		{"name too long", destinationInput{Type: "bark", Name: string(make([]byte, 101)), Config: json.RawMessage(`{"device_key":"k"}`)}, true, "", "", "", ""},
+		{"ssrf loopback", destinationInput{Type: "webhook", Config: json.RawMessage(`{"url":"http://127.0.0.1/hook"}`)}, true, "", "", "", ""},
+		{"ssrf metadata", destinationInput{Type: "webhook", Config: json.RawMessage(`{"url":"http://169.254.169.254/latest/meta-data/"}`)}, true, "", "", "", ""},
+		{"ssrf rfc1918", destinationInput{Type: "bark", Config: json.RawMessage(`{"device_key":"k","server":"http://10.0.0.1"}`)}, true, "", "", "", ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -100,6 +104,64 @@ func TestMergeDestinationConfig(t *testing.T) {
 	if _, err := mergeDestinationConfig(existing, json.RawMessage(`[]`)); err == nil {
 		t.Fatal("array patch accepted")
 	}
+}
+
+func TestDestinationEncryption(t *testing.T) {
+	key := "test-encryption-key-that-is-long-enough"
+
+	t.Run("new writes store enc:v1: ciphertext", func(t *testing.T) {
+		cfg := map[string]any{"device_key": "plaintext-secret", "server": "https://bark.example"}
+		if err := encryptDestinationConfig(key, "bark", cfg); err != nil {
+			t.Fatal(err)
+		}
+		s, ok := cfg["device_key"].(string)
+		if !ok || !strings.HasPrefix(s, "enc:v1:") {
+			t.Fatalf("device_key not encrypted: %v", cfg["device_key"])
+		}
+		if cfg["server"] != "https://bark.example" {
+			t.Fatalf("non-secret mutated: %v", cfg["server"])
+		}
+	})
+
+	t.Run("legacy plaintext passes through decrypt", func(t *testing.T) {
+		cfg := map[string]any{"device_key": "legacy-plain", "token": "legacy-token"}
+		out, err := DecryptDestinationConfig(key, cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out["device_key"] != "legacy-plain" || out["token"] != "legacy-token" {
+			t.Fatalf("legacy values altered: %v", out)
+		}
+	})
+
+	t.Run("round trip", func(t *testing.T) {
+		cfg := map[string]any{"token": "s3cret", "headers": map[string]any{"Authorization": "Bearer abc"}}
+		if err := encryptDestinationConfig(key, "ntfy", cfg); err != nil {
+			t.Fatal(err)
+		}
+		if err := encryptDestinationConfig(key, "webhook", map[string]any{"headers": cfg["headers"]}); err != nil {
+			t.Fatal(err)
+		}
+		out, err := DecryptDestinationConfig(key, cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out["token"] != "s3cret" {
+			t.Fatalf("token round trip failed: %v", out["token"])
+		}
+	})
+
+	t.Run("redaction masks ciphertext", func(t *testing.T) {
+		cfg := map[string]any{"device_key": "secret"}
+		if err := encryptDestinationConfig(key, "bark", cfg); err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := json.Marshal(cfg)
+		redacted := redactDestinationConfig("bark", raw)
+		if redacted["device_key"] != "***" {
+			t.Fatalf("ciphertext leaked: %v", redacted["device_key"])
+		}
+	})
 }
 
 func TestRedactDestinationConfig(t *testing.T) {

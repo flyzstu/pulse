@@ -49,6 +49,7 @@ export function MessageDetail({ message: listMessage, onBack, showBack }: Props)
   const remove = useDeleteMessage();
   const timeFormat = useLocalPrefs((s) => s.timeFormat);
   const markReadOnOpen = useLocalPrefs((s) => s.markReadOnOpen);
+  const channels = useChannels().data;
 
   const message = listMessage;
 
@@ -67,7 +68,6 @@ export function MessageDetail({ message: listMessage, onBack, showBack }: Props)
 
   const isUnread = message.status === "unread";
   const isArchived = message.status === "archived";
-  const channels = useChannels().data;
   const channelName = channels?.find((c) => c.slug === message.channel)?.name ?? message.channel;
 
   const patch = (

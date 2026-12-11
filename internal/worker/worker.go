@@ -281,13 +281,28 @@ func (w *Worker) processDeliveries(ctx context.Context) error {
 			if item.MessageID != nil {
 				clickURL = "https://pulse.fly97.fun:8443/inbox/" + item.MessageID.String()
 			}
+			decryptedConfig, decryptErr := func() ([]byte, error) {
+				var cfgMap map[string]any
+				if err := json.Unmarshal(item.DestinationConfig, &cfgMap); err != nil {
+					return nil, err
+				}
+				dec, err := decryptDestinationConfig(w.dataEncryptionKey, cfgMap)
+				if err != nil {
+					return nil, err
+				}
+				return json.Marshal(dec)
+			}()
+			if decryptErr != nil {
+				resultErr = fmt.Errorf("unable to decrypt destination config: %w", decryptErr)
+				break
+			}
 			switch item.DestinationType {
 			case "bark":
-				resultErr = push.SendBark(ctx, item.DestinationConfig, item.Title, bodyStr, item.Priority, item.ChannelSlug, clickURL, item.MessagePayload)
+				resultErr = push.SendBark(ctx, decryptedConfig, item.Title, bodyStr, item.Priority, item.ChannelSlug, clickURL, item.MessagePayload)
 			case "ntfy":
-				resultErr = push.SendNtfy(ctx, item.DestinationConfig, item.Title, bodyStr, item.Priority, item.ChannelSlug, clickURL, item.MessagePayload)
+				resultErr = push.SendNtfy(ctx, decryptedConfig, item.Title, bodyStr, item.Priority, item.ChannelSlug, clickURL, item.MessagePayload)
 			case "webhook":
-				resultErr = push.SendWebhook(ctx, item.DestinationConfig, item.MessageID.String(), item.Title, bodyStr, item.Priority, item.ChannelSlug, item.MessagePayload)
+				resultErr = push.SendWebhook(ctx, decryptedConfig, item.MessageID.String(), item.Title, bodyStr, item.Priority, item.ChannelSlug, item.MessagePayload)
 			default:
 				resultErr = fmt.Errorf("unsupported destination type %q", item.DestinationType)
 			}
@@ -475,4 +490,42 @@ func safeError(err error) string {
 		return message[:500]
 	}
 	return message
+}
+
+const destEncPrefix = "enc:v1:"
+
+// decryptDestinationConfig decrypts every enc:v1:-prefixed string value in
+// the stored destination config, passing legacy plaintext through unchanged.
+func decryptDestinationConfig(dataKey string, cfg map[string]any) (map[string]any, error) {
+	if dataKey == "" {
+		return cfg, nil
+	}
+	out := make(map[string]any, len(cfg))
+	for k, v := range cfg {
+		if s, ok := v.(string); ok && strings.HasPrefix(s, destEncPrefix) {
+			dec, err := security.Decrypt(dataKey, strings.TrimPrefix(s, destEncPrefix))
+			if err != nil {
+				return nil, fmt.Errorf("decrypt config field %q: %w", k, err)
+			}
+			out[k] = dec
+			continue
+		}
+		out[k] = v
+	}
+	if headers, ok := out["headers"].(map[string]any); ok {
+		newHeaders := make(map[string]any, len(headers))
+		for hk, hv := range headers {
+			if s, ok := hv.(string); ok && strings.HasPrefix(s, destEncPrefix) {
+				dec, err := security.Decrypt(dataKey, strings.TrimPrefix(s, destEncPrefix))
+				if err != nil {
+					return nil, fmt.Errorf("decrypt header %q: %w", hk, err)
+				}
+				newHeaders[hk] = dec
+			} else {
+				newHeaders[hk] = hv
+			}
+		}
+		out["headers"] = newHeaders
+	}
+	return out, nil
 }

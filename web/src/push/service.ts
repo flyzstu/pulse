@@ -20,6 +20,45 @@ export type SubscribeFailure =
   | "device-not-registered"
   | "subscribe-failed";
 
+/**
+ * Best-effort removal of THIS browser's Web Push subscription from the
+ * server. Safe to call outside React (logout path).
+ */
+export async function unsubscribeCurrentDevice(): Promise<boolean> {
+  try {
+    const registration = await ensureServiceWorker();
+    const local = await registration?.pushManager?.getSubscription?.();
+    if (local) {
+      try {
+        await local.unsubscribe();
+      } catch {
+        // Keep going: server-side deletion matters more.
+      }
+    }
+    const subs = await listPushSubscriptions();
+    const endpoint = local?.endpoint;
+    let currentDeviceId: string | null = null;
+    try {
+      const installationId = getInstallationId();
+      const devices = await listDevices();
+      currentDeviceId = devices.find((d) => d.installation_id === installationId)?.id ?? null;
+    } catch {
+      // Fall through: without a device id we can still match by endpoint.
+    }
+    for (const sub of subs) {
+      const isOurs =
+        (endpoint != null && sub.endpoint === endpoint) ||
+        (endpoint == null && currentDeviceId != null && sub.device_id === currentDeviceId);
+      if (isOurs) {
+        await deletePushSubscription(sub.id);
+      }
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function usePushFlow() {
   const qc = useQueryClient();
 
@@ -108,28 +147,9 @@ export function usePushFlow() {
   };
 
   const unsubscribe = async (): Promise<boolean> => {
-    const registration = await ensureServiceWorker();
-    const local = await registration?.pushManager?.getSubscription?.();
-    if (local) {
-      try {
-        await local.unsubscribe();
-      } catch {
-        // Keep going: server-side deletion matters more.
-      }
-    }
-    try {
-      const subs = await listPushSubscriptions();
-      const endpoint = local?.endpoint;
-      for (const sub of subs) {
-        if (!endpoint || sub.endpoint === endpoint) {
-          await deletePushSubscription(sub.id);
-        }
-      }
-      void qc.invalidateQueries({ queryKey: queryKeys.pushSubscriptions });
-      return true;
-    } catch {
-      return false;
-    }
+    const ok = await unsubscribeCurrentDevice();
+    void qc.invalidateQueries({ queryKey: queryKeys.pushSubscriptions });
+    return ok;
   };
 
   return { subscribe, unsubscribe };

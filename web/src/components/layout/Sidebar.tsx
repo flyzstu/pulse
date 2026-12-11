@@ -55,6 +55,14 @@ export function Sidebar({ collapsed }: { collapsed: boolean }) {
   const isActive = (to: string) => {
     const [path, query] = to.split("?");
     if (location.pathname !== path) return false;
+    if (path === "/inbox") {
+      // The Inbox entry is active only when no special view is selected —
+      // ?view=starred / ?view=archived highlight their own entries instead.
+      const params = new URLSearchParams(location.search);
+      const view = params.get("view");
+      if (view === "starred" || view === "archived") return !query;
+      return !query || params.get("view") === new URLSearchParams(query).get("view");
+    }
     if (!query) return true;
     return location.search.includes(query);
   };

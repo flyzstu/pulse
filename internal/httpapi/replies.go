@@ -34,9 +34,10 @@ type createReplyRequest struct {
 }
 
 type replyAuthor struct {
-	kind    string
-	label   string
-	tokenID *uuid.UUID
+	kind      string
+	label     string
+	tokenID   *uuid.UUID
+	channelID *uuid.UUID
 }
 
 // replyIdentity authenticates a reply request. A valid channel Bearer token
@@ -49,9 +50,10 @@ func replyIdentity(db *pgxpool.Pool, allowedOrigins []string, w http.ResponseWri
 		hash := sha256.Sum256([]byte(authorization[1]))
 		var author replyAuthor
 		var tokenID uuid.UUID
+		var channelID uuid.UUID
 		err := db.QueryRow(r.Context(),
-			`SELECT id, label FROM channel_tokens WHERE key_hash=$1 AND revoked_at IS NULL`,
-			hash[:]).Scan(&tokenID, &author.label)
+			`SELECT id, channel_id, label FROM channel_tokens WHERE key_hash=$1 AND revoked_at IS NULL`,
+			hash[:]).Scan(&tokenID, &channelID, &author.label)
 		if err != nil {
 			writeError(w, r, http.StatusUnauthorized, "unauthorized", "Invalid channel token")
 			return replyAuthor{}, false
@@ -59,6 +61,7 @@ func replyIdentity(db *pgxpool.Pool, allowedOrigins []string, w http.ResponseWri
 		_, _ = db.Exec(r.Context(), `UPDATE channel_tokens SET last_used_at=now() WHERE id=$1`, tokenID)
 		author.kind = "agent"
 		author.tokenID = &tokenID
+		author.channelID = &channelID
 		return author, true
 	}
 	token := cookieValue(r, "pulse_session")
@@ -131,6 +134,10 @@ func createReply(db *pgxpool.Pool, allowedOrigins []string, w http.ResponseWrite
 		writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to create reply")
 		return
 	}
+	if author.kind == "agent" && (author.channelID == nil || parentChannelID != *author.channelID) {
+		writeError(w, r, http.StatusNotFound, "not_found", "Message not found")
+		return
+	}
 	reply, err := insertReply(r, tx, parentID, author, req.Body)
 	if err != nil {
 		writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to create reply")
@@ -163,7 +170,8 @@ func listReplies(db *pgxpool.Pool, allowedOrigins []string, w http.ResponseWrite
 	if !ok {
 		return
 	}
-	if _, ok := replyIdentity(db, allowedOrigins, w, r); !ok {
+	author, ok := replyIdentity(db, allowedOrigins, w, r)
+	if !ok {
 		return
 	}
 	values := r.URL.Query()
@@ -202,15 +210,19 @@ func listReplies(db *pgxpool.Pool, allowedOrigins []string, w http.ResponseWrite
 		after, afterID = payload.CreatedAt, payload.ID
 	}
 	// Parent existence is checked with a cheap probe so unknown ids 404
-	// instead of returning an empty page.
-	var exists bool
+	// instead of returning an empty page; agents only see their own
+	// channel's messages.
+	var parentChannelID uuid.UUID
 	if err := db.QueryRow(r.Context(),
-		`SELECT EXISTS (SELECT 1 FROM messages WHERE id=$1 AND deleted_at IS NULL)`,
-		parentID).Scan(&exists); err != nil {
+		`SELECT channel_id FROM messages WHERE id=$1 AND deleted_at IS NULL`,
+		parentID).Scan(&parentChannelID); errors.Is(err, pgx.ErrNoRows) {
+		writeError(w, r, http.StatusNotFound, "not_found", "Message not found")
+		return
+	} else if err != nil {
 		writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to list replies")
 		return
 	}
-	if !exists {
+	if author.kind == "agent" && (author.channelID == nil || parentChannelID != *author.channelID) {
 		writeError(w, r, http.StatusNotFound, "not_found", "Message not found")
 		return
 	}

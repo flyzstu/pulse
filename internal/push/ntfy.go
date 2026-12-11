@@ -6,10 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
-	"time"
 )
 
 type NtfyConfig struct {
@@ -83,6 +81,19 @@ func SendNtfy(ctx context.Context, configJSON []byte, title, body, priority, cha
 		return err
 	}
 
+	u, addresses, err := resolveOutboundURL(ctx, server)
+	if err != nil {
+		return err
+	}
+	port := u.Port()
+	if port == "" {
+		if u.Scheme == "https" {
+			port = "443"
+		} else {
+			port = "80"
+		}
+	}
+
 	targetURL := server
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(data))
 	if err != nil {
@@ -93,7 +104,8 @@ func SendNtfy(ctx context.Context, configJSON []byte, title, body, priority, cha
 		req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(cfg.Token))
 	}
 
-	client := &http.Client{Timeout: 10 * time.Second}
+	client := outboundHTTPClient(addresses, port)
+	defer client.CloseIdleConnections()
 	resp, err := client.Do(req)
 	if err != nil {
 		return fmt.Errorf("ntfy request failed: %w", err)
@@ -101,8 +113,7 @@ func SendNtfy(ctx context.Context, configJSON []byte, title, body, priority, cha
 	defer resp.Body.Close()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
-		return fmt.Errorf("ntfy rejected (HTTP %d): %s", resp.StatusCode, strings.TrimSpace(string(respBody)))
+		return fmt.Errorf("ntfy rejected (HTTP %d)", resp.StatusCode)
 	}
 
 	return nil

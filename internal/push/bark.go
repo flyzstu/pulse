@@ -9,7 +9,6 @@ import (
 	"io"
 	"net/http"
 	"strings"
-	"time"
 )
 
 type BarkConfig struct {
@@ -96,6 +95,19 @@ func SendBark(ctx context.Context, configJSON []byte, title, body, priority, cha
 		return err
 	}
 
+	u, addresses, err := resolveOutboundURL(ctx, server+"/push")
+	if err != nil {
+		return err
+	}
+	port := u.Port()
+	if port == "" {
+		if u.Scheme == "https" {
+			port = "443"
+		} else {
+			port = "80"
+		}
+	}
+
 	targetURL := server + "/push"
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(data))
 	if err != nil {
@@ -103,18 +115,19 @@ func SendBark(ctx context.Context, configJSON []byte, title, body, priority, cha
 	}
 	req.Header.Set("Content-Type", "application/json")
 
-	client := &http.Client{Timeout: 10 * time.Second}
+	client := outboundHTTPClient(addresses, port)
+	defer client.CloseIdleConnections()
 	resp, err := client.Do(req)
 	if err != nil {
 		return fmt.Errorf("bark request failed: %w", err)
 	}
 	defer resp.Body.Close()
 
-	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("bark rejected (HTTP %d): %s", resp.StatusCode, strings.TrimSpace(string(respBody)))
+		return fmt.Errorf("bark rejected (HTTP %d)", resp.StatusCode)
 	}
 
+	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
 	var parsed struct {
 		Code    int    `json:"code"`
 		Message string `json:"message"`

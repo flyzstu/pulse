@@ -65,12 +65,12 @@ func insertManagementEvent(r *http.Request, tx pgx.Tx, eventType, aggregateType 
 
 func registerManagementRoutes(r chi.Router, db *pgxpool.Pool, vapidPublicKey, vapidPrivateKey, vapidSubject, dataEncryptionKey string) {
 	r.Get("/channels", func(w http.ResponseWriter, r *http.Request) { listChannels(db, w, r) })
-	r.Post("/channels", func(w http.ResponseWriter, r *http.Request) { createChannel(db, w, r) })
-	r.Get("/channels/{channel_id}", func(w http.ResponseWriter, r *http.Request) { getChannel(db, w, r) })
-	r.Patch("/channels/{channel_id}", func(w http.ResponseWriter, r *http.Request) { updateChannel(db, w, r) })
+	r.Post("/channels", func(w http.ResponseWriter, r *http.Request) { createChannel(db, dataEncryptionKey, w, r) })
+	r.Get("/channels/{channel_id}", func(w http.ResponseWriter, r *http.Request) { getChannel(db, dataEncryptionKey, w, r) })
+	r.Patch("/channels/{channel_id}", func(w http.ResponseWriter, r *http.Request) { updateChannel(db, dataEncryptionKey, w, r) })
 	r.Delete("/channels/{channel_id}", func(w http.ResponseWriter, r *http.Request) { deleteChannel(db, w, r) })
 	registerChannelTokenRoutes(r, db)
-	registerChannelDestinationRoutes(r, db)
+	registerChannelDestinationRoutes(r, db, dataEncryptionKey)
 	r.Get("/devices", func(w http.ResponseWriter, r *http.Request) { listDevices(db, w, r) })
 	r.Post("/devices/register", func(w http.ResponseWriter, r *http.Request) { registerDevice(db, w, r) })
 	r.Post("/devices", func(w http.ResponseWriter, r *http.Request) { registerDevice(db, w, r) })
@@ -121,7 +121,7 @@ func listChannels(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"data": items})
 }
 
-func getChannel(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
+func getChannel(db *pgxpool.Pool, dataEncryptionKey string, w http.ResponseWriter, r *http.Request) {
 	id, ok := pathUUID(w, r, "channel_id")
 	if !ok {
 		return
@@ -135,7 +135,7 @@ func getChannel(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, 500, "internal_error", "Unable to load channel")
 		return
 	}
-	destinations, err := listChannelDestinationRecords(r.Context(), db, id)
+	destinations, err := listChannelDestinationRecords(r.Context(), db, dataEncryptionKey, id)
 	if err != nil {
 		writeError(w, r, 500, "internal_error", "Unable to load destinations")
 		return
@@ -147,7 +147,7 @@ func loadChannel(ctx context.Context, q channelQuerier, id uuid.UUID) (channelRe
 	return scanChannel(q.QueryRow(ctx, channelSelect+` WHERE c.id=$1`, id))
 }
 
-func createChannel(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
+func createChannel(db *pgxpool.Pool, dataEncryptionKey string, w http.ResponseWriter, r *http.Request) {
 	var req createChannelRequest
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, r, 400, "invalid_request", "Invalid request body: "+err.Error())
@@ -199,7 +199,7 @@ func createChannel(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	for _, input := range req.Destinations {
-		if _, err := insertDestination(r.Context(), tx, id, input); err != nil {
+		if _, err := insertDestination(r.Context(), tx, dataEncryptionKey, id, input); err != nil {
 			writeError(w, r, 422, "validation_failed", err.Error())
 			return
 		}
@@ -229,7 +229,7 @@ func createChannel(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, 500, "internal_error", "Unable to load channel")
 		return
 	}
-	destinations, _ := listChannelDestinationRecords(r.Context(), db, id)
+	destinations, _ := listChannelDestinationRecords(r.Context(), db, dataEncryptionKey, id)
 	data := map[string]any{"channel": channel, "destinations": destinations}
 	if issued != nil {
 		data["token"] = issued
@@ -237,7 +237,7 @@ func createChannel(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 201, map[string]any{"data": data})
 }
 
-func updateChannel(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
+func updateChannel(db *pgxpool.Pool, dataEncryptionKey string, w http.ResponseWriter, r *http.Request) {
 	id, ok := pathUUID(w, r, "channel_id")
 	if !ok {
 		return
@@ -307,7 +307,7 @@ func updateChannel(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, 500, "internal_error", "Unable to update channel")
 		return
 	}
-	getChannel(db, w, r)
+	getChannel(db, dataEncryptionKey, w, r)
 }
 
 func replaceChannelPushDevices(ctx context.Context, tx pgx.Tx, channelID uuid.UUID, raw []string) error {

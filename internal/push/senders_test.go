@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
 func TestSendBark(t *testing.T) {
+	t.Setenv("PULSE_ALLOWED_OUTBOUND_HOSTS", "127.0.0.1,localhost")
 	var receivedBody map[string]any
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/push" {
@@ -63,6 +65,7 @@ func TestSendBark(t *testing.T) {
 }
 
 func TestSendNtfy(t *testing.T) {
+	t.Setenv("PULSE_ALLOWED_OUTBOUND_HOSTS", "127.0.0.1,localhost")
 	var receivedBody map[string]any
 	var authHeader string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -111,6 +114,7 @@ func TestSendNtfy(t *testing.T) {
 }
 
 func TestSendWebhook(t *testing.T) {
+	t.Setenv("PULSE_ALLOWED_OUTBOUND_HOSTS", "127.0.0.1,localhost")
 	var receivedBody map[string]any
 	var customHeader string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -146,5 +150,60 @@ func TestSendWebhook(t *testing.T) {
 	}
 	if !ok || msg["title"] != "Task Done" {
 		t.Errorf("expected message.title Task Done, got %v", receivedBody)
+	}
+}
+
+// SSRF: without PULSE_ALLOWED_OUTBOUND_HOSTS, destinations on loopback,
+// cloud metadata, and RFC1918 addresses must be rejected before dialing.
+func TestSSRFBlockedHosts(t *testing.T) {
+	t.Setenv("PULSE_ALLOWED_OUTBOUND_HOSTS", "")
+	cases := []struct {
+		name string
+		url  string
+	}{
+		{"loopback", "http://127.0.0.1:8080/hook"},
+		{"loopback-v6", "http://[::1]:8080/hook"},
+		{"metadata", "http://169.254.169.254/latest/meta-data/"},
+		{"rfc1918", "http://10.0.0.1/hook"},
+		{"rfc1918-class-c", "http://192.168.1.1/hook"},
+		{"cgnat", "http://100.64.0.1/hook"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, _ := json.Marshal(map[string]any{"url": tc.url})
+			err := SendWebhook(context.Background(), cfg, "id", "t", "b", "normal", "test", nil)
+			if err == nil {
+				t.Fatalf("expected SSRF rejection for %s", tc.url)
+			}
+			if !strings.Contains(err.Error(), "blocked") {
+				t.Errorf("expected blocked-address error, got %v", err)
+			}
+		})
+	}
+}
+
+// Redirects must not be followed (the client returns the 3xx itself).
+func TestSSRFRedirectNotFollowed(t *testing.T) {
+	t.Setenv("PULSE_ALLOWED_OUTBOUND_HOSTS", "127.0.0.1,localhost")
+	var hitTarget bool
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hitTarget = true
+	}))
+	defer target.Close()
+	redirector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL+"/internal", http.StatusFound)
+	}))
+	defer redirector.Close()
+
+	cfg, _ := json.Marshal(map[string]any{"url": redirector.URL})
+	err := SendWebhook(context.Background(), cfg, "id", "t", "b", "normal", "test", nil)
+	if err == nil {
+		t.Fatal("expected error on redirect response")
+	}
+	if hitTarget {
+		t.Fatal("redirect target must not be followed")
+	}
+	if !strings.Contains(err.Error(), "HTTP 302") {
+		t.Errorf("expected HTTP 302 in error, got %v", err)
 	}
 }

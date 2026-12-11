@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -30,6 +29,19 @@ func SendWebhook(ctx context.Context, configJSON []byte, messageID, title, body,
 	cfg.URL = strings.TrimSpace(cfg.URL)
 	if cfg.URL == "" {
 		return errors.New("webhook url is required")
+	}
+
+	u, addresses, err := resolveOutboundURL(ctx, cfg.URL)
+	if err != nil {
+		return err
+	}
+	port := u.Port()
+	if port == "" {
+		if u.Scheme == "https" {
+			port = "443"
+		} else {
+			port = "80"
+		}
 	}
 
 	method := strings.ToUpper(strings.TrimSpace(cfg.Method))
@@ -64,7 +76,8 @@ func SendWebhook(ctx context.Context, configJSON []byte, messageID, title, body,
 		req.Header.Set(k, v)
 	}
 
-	client := &http.Client{Timeout: 10 * time.Second}
+	client := outboundHTTPClient(addresses, port)
+	defer client.CloseIdleConnections()
 	resp, err := client.Do(req)
 	if err != nil {
 		return fmt.Errorf("webhook request failed: %w", err)
@@ -72,8 +85,7 @@ func SendWebhook(ctx context.Context, configJSON []byte, messageID, title, body,
 	defer resp.Body.Close()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
-		return fmt.Errorf("webhook rejected (HTTP %d): %s", resp.StatusCode, strings.TrimSpace(string(respBody)))
+		return fmt.Errorf("webhook rejected (HTTP %d)", resp.StatusCode)
 	}
 
 	return nil

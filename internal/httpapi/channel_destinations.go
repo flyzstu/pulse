@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -13,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/pulse/pulse-server/internal/push"
+	"github.com/pulse/pulse-server/internal/security"
 )
 
 type destinationInput struct {
@@ -39,12 +42,119 @@ type updateDestinationRequest struct {
 	MinPriority *string         `json:"min_priority,omitempty"`
 }
 
-func registerChannelDestinationRoutes(r chi.Router, db *pgxpool.Pool) {
-	r.Get("/channels/{channel_id}/destinations", func(w http.ResponseWriter, r *http.Request) { listChannelDestinations(db, w, r) })
-	r.Post("/channels/{channel_id}/destinations", func(w http.ResponseWriter, r *http.Request) { createChannelDestination(db, w, r) })
-	r.Patch("/channels/{channel_id}/destinations/{destination_id}", func(w http.ResponseWriter, r *http.Request) { updateChannelDestination(db, w, r) })
+const encPrefix = "enc:v1:"
+
+// destinationSecretKeys lists config keys whose string values must be
+// envelope-encrypted at rest and decrypted before use.
+func destinationSecretKeys(typ string) []string {
+	switch typ {
+	case "bark":
+		return []string{"device_key", "bark_key"}
+	case "ntfy":
+		return []string{"token", "ntfy_token"}
+	case "webhook":
+		return []string{"url", "webhook_url"}
+	}
+	return nil
+}
+
+// encryptDestinationConfig encrypts sensitive string fields (per type) in
+// place with a clear enc:v1: prefix. Non-string values and already-prefixed
+// values are left untouched.
+func encryptDestinationConfig(dataKey, typ string, cfg map[string]any) error {
+	if dataKey == "" {
+		return nil
+	}
+	for _, key := range destinationSecretKeys(typ) {
+		if val, ok := cfg[key].(string); ok && val != "" && !strings.HasPrefix(val, encPrefix) {
+			enc, err := security.Encrypt(dataKey, val)
+			if err != nil {
+				return err
+			}
+			cfg[key] = encPrefix + enc
+		}
+	}
+	if typ == "webhook" {
+		if headers, ok := cfg["headers"].(map[string]any); ok {
+			for k, v := range headers {
+				if s, ok := v.(string); ok && s != "" && !strings.HasPrefix(s, encPrefix) {
+					enc, err := security.Encrypt(dataKey, s)
+					if err != nil {
+						return err
+					}
+					headers[k] = encPrefix + enc
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// DecryptDestinationConfig returns a copy of cfg with every enc:v1:-prefixed
+// string value decrypted. Unprefixed legacy plaintext values pass through
+// unchanged so existing rows keep working with zero downtime.
+func DecryptDestinationConfig(dataKey string, cfg map[string]any) (map[string]any, error) {
+	out := make(map[string]any, len(cfg))
+	for k, v := range cfg {
+		out[k] = v
+	}
+	for k, v := range out {
+		s, ok := v.(string)
+		if !ok || !strings.HasPrefix(s, encPrefix) {
+			continue
+		}
+		dec, err := security.Decrypt(dataKey, strings.TrimPrefix(s, encPrefix))
+		if err != nil {
+			return nil, fmt.Errorf("decrypt config field %q: %w", k, err)
+		}
+		out[k] = dec
+	}
+	if headers, ok := out["headers"].(map[string]any); ok {
+		newHeaders := make(map[string]any, len(headers))
+		for hk, hv := range headers {
+			if s, ok := hv.(string); ok && strings.HasPrefix(s, encPrefix) {
+				dec, err := security.Decrypt(dataKey, strings.TrimPrefix(s, encPrefix))
+				if err != nil {
+					return nil, fmt.Errorf("decrypt header %q: %w", hk, err)
+				}
+				newHeaders[hk] = dec
+			} else {
+				newHeaders[hk] = hv
+			}
+		}
+		out["headers"] = newHeaders
+	}
+	return out, nil
+}
+
+// redactAndDecryptConfig returns the redacted view of a stored config for
+// API responses: sensitive keys are masked, remaining enc:v1: values are
+// decrypted so clients see usable non-secret fields (e.g. webhook URL host).
+func redactAndDecryptConfig(dataKey, typ string, raw []byte) map[string]any {
+	redacted := redactDestinationConfig(typ, raw)
+	if dataKey == "" {
+		return redacted
+	}
+	decrypted, err := DecryptDestinationConfig(dataKey, redacted)
+	if err != nil {
+		// Redacted values are already "***"; any remaining ciphertext that
+		// fails to decrypt is masked rather than leaked.
+		for k, v := range redacted {
+			if s, ok := v.(string); ok && strings.HasPrefix(s, encPrefix) {
+				redacted[k] = "***"
+			}
+		}
+		return redacted
+	}
+	return decrypted
+}
+
+func registerChannelDestinationRoutes(r chi.Router, db *pgxpool.Pool, dataKey string) {
+	r.Get("/channels/{channel_id}/destinations", func(w http.ResponseWriter, r *http.Request) { listChannelDestinations(db, dataKey, w, r) })
+	r.Post("/channels/{channel_id}/destinations", func(w http.ResponseWriter, r *http.Request) { createChannelDestination(db, dataKey, w, r) })
+	r.Patch("/channels/{channel_id}/destinations/{destination_id}", func(w http.ResponseWriter, r *http.Request) { updateChannelDestination(db, dataKey, w, r) })
 	r.Delete("/channels/{channel_id}/destinations/{destination_id}", func(w http.ResponseWriter, r *http.Request) { deleteChannelDestination(db, w, r) })
-	r.Post("/channels/{channel_id}/destinations/{destination_id}/test", func(w http.ResponseWriter, r *http.Request) { testChannelDestination(db, w, r) })
+	r.Post("/channels/{channel_id}/destinations/{destination_id}/test", func(w http.ResponseWriter, r *http.Request) { testChannelDestination(db, dataKey, w, r) })
 }
 
 func normalizeDestinationInput(input destinationInput) (normalizedDestination, error) {
@@ -93,27 +203,72 @@ func validateDestinationConfig(typ string, config map[string]any) error {
 		}
 		return false
 	}
+	firstString := func(keys ...string) string {
+		for _, key := range keys {
+			if value, ok := config[key].(string); ok && strings.TrimSpace(value) != "" {
+				return strings.TrimSpace(value)
+			}
+		}
+		return ""
+	}
+	// SSRF: reject destinations pointing at blocked hosts unless explicitly
+	// allowlisted via PULSE_ALLOWED_OUTBOUND_HOSTS.
+	checkURL := func(raw string) error {
+		if raw == "" {
+			return nil
+		}
+		u, err := url.ParseRequestURI(raw)
+		if err != nil {
+			return errors.New("invalid URL")
+		}
+		hostname := u.Hostname()
+		if hostname == "" {
+			return errors.New("URL host is required")
+		}
+		if err := push.ValidateOutboundHost(hostname); err != nil {
+			return err
+		}
+		return nil
+	}
 	switch typ {
 	case "bark":
 		if !nonEmpty("device_key", "bark_key") {
 			return errors.New("bark destination requires device_key")
 		}
+		if err := checkURL(firstString("server", "bark_server")); err != nil {
+			return err
+		}
 	case "ntfy":
 		if !nonEmpty("topic", "ntfy_topic") {
 			return errors.New("ntfy destination requires topic")
+		}
+		if err := checkURL(firstString("server", "ntfy_server")); err != nil {
+			return err
 		}
 	case "webhook":
 		if !nonEmpty("url", "webhook_url") {
 			return errors.New("webhook destination requires url")
 		}
+		if err := checkURL(firstString("url", "webhook_url")); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
-func insertDestination(ctx context.Context, tx pgx.Tx, channelID uuid.UUID, input destinationInput) (uuid.UUID, error) {
+func insertDestination(ctx context.Context, tx pgx.Tx, dataKey string, channelID uuid.UUID, input destinationInput) (uuid.UUID, error) {
 	normalized, err := normalizeDestinationInput(input)
 	if err != nil {
 		return uuid.Nil, err
+	}
+	var probe map[string]any
+	if err := json.Unmarshal(normalized.Config, &probe); err == nil {
+		if err := encryptDestinationConfig(dataKey, normalized.Type, probe); err != nil {
+			return uuid.Nil, err
+		}
+		if encrypted, err := json.Marshal(probe); err == nil {
+			normalized.Config = encrypted
+		}
 	}
 	var id uuid.UUID
 	err = tx.QueryRow(ctx,
@@ -123,7 +278,7 @@ func insertDestination(ctx context.Context, tx pgx.Tx, channelID uuid.UUID, inpu
 	return id, err
 }
 
-func listChannelDestinationRecords(ctx context.Context, q channelQuerier, channelID uuid.UUID) ([]map[string]any, error) {
+func listChannelDestinationRecords(ctx context.Context, q channelQuerier, dataKey string, channelID uuid.UUID) ([]map[string]any, error) {
 	rows, err := q.Query(ctx,
 		`SELECT id,name,type,enabled,config,min_priority,created_at,updated_at
 		 FROM channel_destinations WHERE channel_id=$1 ORDER BY created_at ASC`, channelID)
@@ -143,7 +298,7 @@ func listChannelDestinationRecords(ctx context.Context, q channelQuerier, channe
 		}
 		items = append(items, map[string]any{
 			"id": id, "channel_id": channelID, "name": name, "type": typ,
-			"enabled": enabled, "config": redactDestinationConfig(typ, config),
+			"enabled": enabled, "config": redactAndDecryptConfig(dataKey, typ, config),
 			"min_priority": minPriority, "created_at": createdAt, "updated_at": updatedAt,
 		})
 	}
@@ -176,12 +331,12 @@ func redactDestinationConfig(typ string, raw []byte) map[string]any {
 	return config
 }
 
-func listChannelDestinations(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
+func listChannelDestinations(db *pgxpool.Pool, dataKey string, w http.ResponseWriter, r *http.Request) {
 	channelID, ok := pathUUID(w, r, "channel_id")
 	if !ok {
 		return
 	}
-	items, err := listChannelDestinationRecords(r.Context(), db, channelID)
+	items, err := listChannelDestinationRecords(r.Context(), db, dataKey, channelID)
 	if err != nil {
 		writeError(w, r, 500, "internal_error", "Unable to list destinations")
 		return
@@ -189,7 +344,7 @@ func listChannelDestinations(db *pgxpool.Pool, w http.ResponseWriter, r *http.Re
 	writeJSON(w, 200, map[string]any{"data": items})
 }
 
-func createChannelDestination(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
+func createChannelDestination(db *pgxpool.Pool, dataKey string, w http.ResponseWriter, r *http.Request) {
 	channelID, ok := pathUUID(w, r, "channel_id")
 	if !ok {
 		return
@@ -210,7 +365,7 @@ func createChannelDestination(db *pgxpool.Pool, w http.ResponseWriter, r *http.R
 		return
 	}
 	defer func() { _ = tx.Rollback(r.Context()) }()
-	id, err := insertDestination(r.Context(), tx, channelID, input)
+	id, err := insertDestination(r.Context(), tx, dataKey, channelID, input)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			writeError(w, r, 404, "not_found", "Channel not found")
@@ -223,7 +378,7 @@ func createChannelDestination(db *pgxpool.Pool, w http.ResponseWriter, r *http.R
 		writeError(w, r, 500, "internal_error", "Unable to create destination")
 		return
 	}
-	items, _ := listChannelDestinationRecords(r.Context(), db, channelID)
+	items, _ := listChannelDestinationRecords(r.Context(), db, dataKey, channelID)
 	for _, item := range items {
 		if item["id"] == id {
 			writeJSON(w, 201, map[string]any{"data": item})
@@ -233,7 +388,7 @@ func createChannelDestination(db *pgxpool.Pool, w http.ResponseWriter, r *http.R
 	writeJSON(w, 201, map[string]any{"data": map[string]any{"id": id}})
 }
 
-func updateChannelDestination(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
+func updateChannelDestination(db *pgxpool.Pool, dataKey string, w http.ResponseWriter, r *http.Request) {
 	channelID, ok := pathUUID(w, r, "channel_id")
 	if !ok {
 		return
@@ -311,6 +466,15 @@ func updateChannelDestination(db *pgxpool.Pool, w http.ResponseWriter, r *http.R
 		writeError(w, r, 422, "validation_failed", err.Error())
 		return
 	}
+	if err := encryptDestinationConfig(dataKey, typ, probe); err != nil {
+		writeError(w, r, 500, "internal_error", "Unable to encrypt destination config")
+		return
+	}
+	merged, err = json.Marshal(probe)
+	if err != nil {
+		writeError(w, r, 500, "internal_error", "Unable to update destination")
+		return
+	}
 	_, err = tx.Exec(r.Context(),
 		`UPDATE channel_destinations SET name=$3,type=$4,enabled=$5,config=$6,min_priority=$7,updated_at=now() WHERE id=$1 AND channel_id=$2`,
 		destinationID, channelID, name, typ, enabled, json.RawMessage(merged), minPriority)
@@ -322,7 +486,7 @@ func updateChannelDestination(db *pgxpool.Pool, w http.ResponseWriter, r *http.R
 		writeError(w, r, 500, "internal_error", "Unable to update destination")
 		return
 	}
-	items, _ := listChannelDestinationRecords(r.Context(), db, channelID)
+	items, _ := listChannelDestinationRecords(r.Context(), db, dataKey, channelID)
 	for _, item := range items {
 		if item["id"] == destinationID {
 			writeJSON(w, 200, map[string]any{"data": item})
@@ -395,7 +559,7 @@ func deleteChannelDestination(db *pgxpool.Pool, w http.ResponseWriter, r *http.R
 	w.WriteHeader(204)
 }
 
-func testChannelDestination(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
+func testChannelDestination(db *pgxpool.Pool, dataKey string, w http.ResponseWriter, r *http.Request) {
 	channelID, ok := pathUUID(w, r, "channel_id")
 	if !ok {
 		return
@@ -431,6 +595,21 @@ func testChannelDestination(db *pgxpool.Pool, w http.ResponseWriter, r *http.Req
 	if body.Priority == "" {
 		body.Priority = "normal"
 	}
+	var cfgMap map[string]any
+	if err := json.Unmarshal(config, &cfgMap); err != nil {
+		writeError(w, r, 500, "internal_error", "Unable to load destination")
+		return
+	}
+	decrypted, err := DecryptDestinationConfig(dataKey, cfgMap)
+	if err != nil {
+		writeError(w, r, 500, "internal_error", "Unable to decrypt destination config")
+		return
+	}
+	config, err = json.Marshal(decrypted)
+	if err != nil {
+		writeError(w, r, 500, "internal_error", "Unable to load destination")
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 	switch typ {
@@ -444,7 +623,13 @@ func testChannelDestination(db *pgxpool.Pool, w http.ResponseWriter, r *http.Req
 		err = errors.New("unsupported destination type")
 	}
 	if err != nil {
-		writeError(w, r, http.StatusUnprocessableEntity, "test_failed", err.Error())
+		// Sanitize: never echo raw upstream response bodies to the client.
+		msg := err.Error()
+		if strings.Contains(msg, "rejected (HTTP") || strings.Contains(msg, "request failed") {
+			writeError(w, r, http.StatusUnprocessableEntity, "test_failed", "Destination test failed")
+		} else {
+			writeError(w, r, http.StatusUnprocessableEntity, "test_failed", msg)
+		}
 		return
 	}
 	writeJSON(w, 200, map[string]any{"data": map[string]any{"success": true, "message": "Test notification delivered successfully"}})

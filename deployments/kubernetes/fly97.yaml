@@ -22,7 +22,7 @@ spec:
     spec:
       containers:
         - name: pulse
-          image: coding.fly97.fun:8443/fly97/pulse:v0.6.0
+          image: coding.fly97.fun:8443/fly97/pulse:v0.6.1
           imagePullPolicy: Always
           ports:
             - name: http
@@ -87,7 +87,7 @@ spec:
             - name: PULSE_MIGRATIONS_DIR
               value: /app/migrations
             - name: PULSE_VERSION
-              value: v0.6.0
+              value: v0.6.1
             - name: PULSE_LOG_LEVEL
               value: info
           readinessProbe:
@@ -149,12 +149,6 @@ spec:
     # only, forward-auth would break non-browser senders.
     - kind: Rule
       match: "Host(`pulse.fly97.fun`) && PathPrefix(`/api`)"
-      services:
-        - name: pulse
-          port: 8080
-    # Probes and metrics must not go through forward-auth.
-    - kind: Rule
-      match: "Host(`pulse.fly97.fun`) && (Path(`/healthz`) || Path(`/readyz`) || Path(`/metrics`))"
       services:
         - name: pulse
           port: 8080

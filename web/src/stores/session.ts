@@ -7,6 +7,9 @@ import {
   type AuthInfo,
   type SessionInfo,
 } from "@/api/session";
+import { useRealtime } from "@/websocket/client";
+import { useInbox } from "@/stores/inbox";
+import { unsubscribeCurrentDevice } from "@/push/service";
 
 export type SessionPhase = "checking" | "authenticated" | "unauthenticated" | "unreachable";
 
@@ -31,6 +34,27 @@ const AUTH_MODE_FALLBACK: AuthInfo = { mode: "token", login_url: "" };
  * can never read the previous account's data — online or off.
  */
 async function purgeUserData(): Promise<void> {
+  // User-scoped localStorage keys — the next account must never see them.
+  try {
+    for (const key of ["pulse.last_sequence", "pulse.theme-cache", "pulse.local-prefs"]) {
+      localStorage.removeItem(key);
+    }
+  } catch {
+    // Storage unavailable or already gone.
+  }
+  // Reset the realtime engine so a subsequent user never resumes with the
+  // previous account's applied sequence or seen-event set.
+  try {
+    useRealtime.getState().reset();
+  } catch {
+    // Engine unavailable.
+  }
+  // Reset inbox store state (selection, search, filters).
+  try {
+    useInbox.setState({ view: "unread", search: "", channel: "all", priority: "all", selectedId: null });
+  } catch {
+    // Store unavailable.
+  }
   try {
     if ("caches" in window) {
       for (const name of await caches.keys()) {
@@ -105,6 +129,13 @@ export const useSession = create<SessionState>()((set, get) => {
     },
 
     logout: async () => {
+      // Best-effort: drop this device's Web Push subscription before the
+      // session dies — explicit logout only, never on transient 401s.
+      try {
+        await unsubscribeCurrentDevice();
+      } catch {
+        // Push flow unavailable — continue logout.
+      }
       if (get().authMode === "oidc") {
         // Purge before the hard redirect — this page dies afterwards.
         await purgeUserData();

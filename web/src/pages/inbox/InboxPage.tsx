@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useViewportMode } from "@/hooks/useViewportMode";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { useChannels, useMessagesPage, useMessage } from "@/api/hooks";
-import { useInbox } from "@/stores/inbox";
+import { useInbox, isInboxView, SIDEBAR_VIEWS, type InboxView } from "@/stores/inbox";
 import { useInboxParams } from "@/pages/inbox/useInboxParams";
 import { MessageList } from "@/components/messages/MessageList";
 import { MobileInboxToolbar } from "@/components/messages/MobileInboxToolbar";
@@ -28,7 +28,37 @@ export function InboxPage() {
   const { searchOpen, setSearchOpen } = useOutletContext<OutletCtx>();
   const selectedId = useInbox((s) => s.selectedId);
   const select = useInbox((s) => s.select);
+  const view = useInbox((s) => s.view);
+  const setView = useInbox((s) => s.setView);
   const [filterSheet, setFilterSheet] = useState(false);
+
+  // Sync ?view= query param → store (sidebar links land with ?view=starred etc.).
+  const urlView = new URLSearchParams(location.search).get("view");
+  const urlViewValid = urlView != null && isInboxView(urlView);
+  useEffect(() => {
+    if (urlViewValid && urlView !== view) {
+      setView(urlView as InboxView);
+    }
+  }, [urlViewValid, urlView, view, setView]);
+
+  // Store → URL (view changed via tabs/toolbar inside the inbox).
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const current = params.get("view");
+    if (SIDEBAR_VIEWS.includes(view)) {
+      if (current !== view) {
+        params.set("view", view);
+        navigate({ pathname: location.pathname, search: `?${params.toString()}` }, { replace: true });
+      }
+    } else if (current != null && isInboxView(current)) {
+      params.delete("view");
+      const qs = params.toString();
+      navigate({ pathname: location.pathname, search: qs ? `?${qs}` : "" }, { replace: true });
+    }
+    // Only re-run when view or path changes — location.search updates from
+    // this same effect must not retrigger it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view, location.pathname]);
 
   const handleSelect = useCallback(
     (id: string) => {

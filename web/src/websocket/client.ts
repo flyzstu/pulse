@@ -36,6 +36,8 @@ interface RealtimeState {
   start: (channels: string[]) => void;
   stop: () => void;
   resync: () => void;
+  /** Clears sequence + seen-event state and closes the socket (logout). */
+  reset: () => void;
 }
 
 export const useRealtime = create<RealtimeState>()((set) => ({
@@ -56,6 +58,10 @@ export const useRealtime = create<RealtimeState>()((set) => ({
 
   resync: () => {
     engine.requestResync();
+  },
+
+  reset: () => {
+    engine.reset();
   },
 }));
 
@@ -133,6 +139,21 @@ class RealtimeEngine {
   stop() {
     this.closedByUser = true;
     this.cleanup();
+  }
+
+  /**
+   * Full state reset for logout: closes the socket and clears the applied
+   * sequence + seen-event set so a subsequent user never resumes with the
+   * previous account's sequence.
+   */
+  reset() {
+    this.stop();
+    this.seenEventIds.clear();
+    this.resyncPending = false;
+    this.attempt = 0;
+    this.connectGeneration++;
+    localStorage.removeItem(SEQUENCE_KEY);
+    useRealtime.setState({ appliedSequence: 0, status: "disconnected", subscribedChannels: [] });
   }
 
   requestResync() {

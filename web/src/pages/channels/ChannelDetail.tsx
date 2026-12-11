@@ -29,10 +29,12 @@ import { ChannelForm } from "@/pages/channels/ChannelForm";
 export function ChannelDetail({
   channelId,
   open,
+  initialToken,
   onOpenChange,
 }: {
   channelId: string | null;
   open: boolean;
+  initialToken?: CreatedChannelToken | null;
   onOpenChange: (open: boolean) => void;
 }) {
   const t = useT();
@@ -47,7 +49,7 @@ export function ChannelDetail({
   const testDestination = useTestDestination();
 
   const [tokenLabel, setTokenLabel] = useState("");
-  const [revealed, setRevealed] = useState<CreatedChannelToken | null>(null);
+  const [revealed, setRevealed] = useState<CreatedChannelToken | null>(initialToken ?? null);
   const [tokenAction, setTokenAction] = useState<{ kind: "revoke" | "rotate"; token: ChannelToken } | null>(null);
   const [destDraft, setDestDraft] = useState<DestinationDraft | null>(null);
   const [deletingDestination, setDeletingDestination] = useState<ChannelDestination | null>(null);

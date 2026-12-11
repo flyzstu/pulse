@@ -123,9 +123,10 @@ type dialContextFunc func(context.Context, string, string) (net.Conn, error)
 
 func pinnedDialer(addresses []net.IPAddr, port string, dial dialContextFunc) dialContextFunc {
 	return func(ctx context.Context, network, _ string) (net.Conn, error) {
+		hosts, nets := parseAllowlist()
 		var lastErr error
 		for _, address := range addresses {
-			if !allowedPublicIP(address.IP) {
+			if isBlockedOutboundIP(address.IP) && !ipInNets(address.IP, nets) && !hostInList(address.IP.String(), hosts) {
 				continue
 			}
 			conn, err := dial(ctx, network, net.JoinHostPort(address.IP.String(), port))
