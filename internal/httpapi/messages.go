@@ -461,14 +461,14 @@ func markAllMessagesRead(db *pgxpool.Pool, w http.ResponseWriter, r *http.Reques
 	}
 	updated := tag.RowsAffected()
 	if updated > 0 {
-		payload := map[string]any{"count": updated}
+		payload := map[string]any{"bulk": true, "count": updated}
 		if req.Channel != "" {
 			payload["channel"] = req.Channel
 		}
 		if req.Priority != "" {
 			payload["priority"] = req.Priority
 		}
-		if err := insertOutbox(r, tx, "message.bulk_read", "message", uuid.Nil, payload); err != nil {
+		if err := insertOutbox(r, tx, "message.read", "message", uuid.Nil, payload); err != nil {
 			writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to record message event")
 			return
 		}
