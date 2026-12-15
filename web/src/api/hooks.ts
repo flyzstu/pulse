@@ -1,12 +1,15 @@
 import { useMutation, useQuery, useInfiniteQuery, useQueryClient, type UseMutationResult, type QueryClient } from "@tanstack/react-query";
 import { getStats } from "@/api/stats";
+type Stats = Awaited<ReturnType<typeof getStats>>;
 import {
   createReply,
   deleteMessage,
   getMessage,
   listMessages,
   listReplies,
+  markAllMessagesRead,
   updateMessage,
+  type MarkAllReadInput,
   type Reply,
   type UpdateMessageInput,
 } from "@/api/messages";
@@ -123,14 +126,50 @@ export function useUpdateMessage(): UseMutationResult<Message, Error, { id: stri
   return useMutation({
     mutationFn: ({ id, input }) => updateMessage(id, input),
     onMutate: async ({ id, input }) => {
+      await Promise.all([
+        qc.cancelQueries({ queryKey: ["messages"] }),
+        qc.cancelQueries({ queryKey: queryKeys.message(id) }),
+        qc.cancelQueries({ queryKey: queryKeys.stats }),
+      ]);
+
+      const prevLists = qc.getQueriesData<{ pages: { data: Message[] }[]; pageParams: unknown[] }>({
+        queryKey: ["messages"],
+      });
+      const prevDetail = qc.getQueryData<Message>(queryKeys.message(id));
+      const prevStats = qc.getQueryData<Stats>(queryKeys.stats);
+
+      // Locate existing message from detail cache or any loaded list page so
+      // we can seed queryKeys.message(id) and avoid a detail spinner flash
+      // when status transitions move the item out of the current filtered view.
+      let existing = prevDetail;
+      if (!existing) {
+        for (const [, list] of prevLists) {
+          for (const page of list?.pages ?? []) {
+            const found = page.data.find((m) => m.id === id);
+            if (found) {
+              existing = found;
+              break;
+            }
+          }
+          if (existing) break;
+        }
+      }
+
       const apply = (m: Message | undefined): Message | undefined => {
         if (!m || m.id !== id) return m;
         const next = { ...m, ...input };
         if (input.status === "read" && !m.read_at) next.read_at = new Date().toISOString();
+        if (input.status === "unread") next.read_at = null;
         if (input.status === "archived" && !m.archived_at) next.archived_at = new Date().toISOString();
         if (input.status === "unread" || input.status === "read") next.archived_at = null;
         return next;
       };
+
+      const optimistic = apply(existing);
+      if (optimistic) {
+        qc.setQueryData<Message>(queryKeys.message(id), optimistic);
+      }
+
       qc.setQueriesData<{ pages: { data: Message[] }[]; pageParams: unknown[] }>(
         { queryKey: ["messages"] },
         (infinite) => {
@@ -144,9 +183,51 @@ export function useUpdateMessage(): UseMutationResult<Message, Error, { id: stri
           };
         },
       );
-      qc.setQueryData<Message>(queryKeys.message(id), (m) => (m ? apply(m) : m));
+
+      if (prevStats && existing && input.status && input.status !== existing.status) {
+        const delta =
+          existing.status === "unread" && input.status !== "unread"
+            ? -1
+            : existing.status !== "unread" && input.status === "unread"
+              ? 1
+              : 0;
+        if (delta !== 0) {
+          qc.setQueryData<Stats>(queryKeys.stats, {
+            ...prevStats,
+            unread: Math.max(0, prevStats.unread + delta),
+          });
+        }
+      }
+
+      return { prevLists, prevDetail, prevStats, id };
+    },
+    onError: (_err, _vars, ctx) => {
+      if (!ctx) return;
+      for (const [key, data] of ctx.prevLists) {
+        qc.setQueryData(key, data);
+      }
+      if (ctx.prevDetail !== undefined) {
+        qc.setQueryData(queryKeys.message(ctx.id), ctx.prevDetail);
+      }
+      if (ctx.prevStats !== undefined) {
+        qc.setQueryData(queryKeys.stats, ctx.prevStats);
+      }
+    },
+    onSuccess: (updated) => {
+      qc.setQueryData<Message>(queryKeys.message(updated.id), updated);
     },
     onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ["messages"] });
+      void qc.invalidateQueries({ queryKey: queryKeys.stats });
+    },
+  });
+}
+
+export function useMarkAllRead(): UseMutationResult<{ updated: number }, Error, MarkAllReadInput | undefined> {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input) => markAllMessagesRead(input),
+    onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["messages"] });
       void qc.invalidateQueries({ queryKey: queryKeys.stats });
     },

@@ -56,6 +56,11 @@ type updateMessageRequest struct {
 	Starred *bool   `json:"starred,omitempty"`
 }
 
+type markAllReadRequest struct {
+	Channel  string `json:"channel,omitempty"`
+	Priority string `json:"priority,omitempty"`
+}
+
 func createMessage(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 	identity, _ := r.Context().Value(authContextKey{}).(authIdentity)
 	key := r.Header.Get("Idempotency-Key")
@@ -414,6 +419,65 @@ func updateMessage(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]any{"data": item})
+}
+
+func markAllMessagesRead(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
+	var req markAllReadRequest
+	if r.Body != nil {
+		if err := decodeJSON(r, &req); err != nil && !errors.Is(err, io.EOF) {
+			writeError(w, r, http.StatusBadRequest, "invalid_request", "Invalid request body")
+			return
+		}
+	}
+	req.Channel = strings.TrimSpace(req.Channel)
+	req.Priority = strings.TrimSpace(req.Priority)
+	if req.Priority != "" && !contains([]string{"low", "normal", "high", "critical"}, req.Priority) {
+		writeError(w, r, http.StatusUnprocessableEntity, "validation_failed", "Invalid priority")
+		return
+	}
+
+	tx, err := db.Begin(r.Context())
+	if err != nil {
+		writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to mark messages as read")
+		return
+	}
+	defer func() { _ = tx.Rollback(r.Context()) }()
+
+	conditions := []string{"status='unread'", "deleted_at IS NULL"}
+	args := []any{}
+	if req.Channel != "" {
+		args = append(args, req.Channel)
+		conditions = append(conditions, fmt.Sprintf("channel_id=(SELECT id FROM channels WHERE slug=$%d)", len(args)))
+	}
+	if req.Priority != "" {
+		args = append(args, req.Priority)
+		conditions = append(conditions, fmt.Sprintf("priority=$%d", len(args)))
+	}
+	query := "UPDATE messages SET status='read', read_at=COALESCE(read_at, now()), updated_at=now() WHERE " + strings.Join(conditions, " AND ")
+	tag, err := tx.Exec(r.Context(), query, args...)
+	if err != nil {
+		writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to mark messages as read")
+		return
+	}
+	updated := tag.RowsAffected()
+	if updated > 0 {
+		payload := map[string]any{"count": updated}
+		if req.Channel != "" {
+			payload["channel"] = req.Channel
+		}
+		if req.Priority != "" {
+			payload["priority"] = req.Priority
+		}
+		if err := insertOutbox(r, tx, "message.bulk_read", "message", uuid.Nil, payload); err != nil {
+			writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to record message event")
+			return
+		}
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to mark messages as read")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"updated": updated}})
 }
 
 func deleteMessage(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {

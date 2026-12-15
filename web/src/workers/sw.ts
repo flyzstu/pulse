@@ -70,6 +70,7 @@ interface PushPayload {
   messageId?: string;
   title?: string;
   body?: string;
+  channel?: string;
 }
 
 self.addEventListener("push", (event: PushEvent) => {
@@ -87,7 +88,12 @@ self.addEventListener("push", (event: PushEvent) => {
       // it. A focused but disconnected tab gets no in-app delivery, so it
       // must not suppress.
       const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-      if (windows.some((client) => client.focused && realtimeByClient.get(client.id) === true)) return;
+      if (
+        payload.channel !== "test" &&
+        windows.some((client) => client.focused && realtimeByClient.get(client.id) === true)
+      ) {
+        return;
+      }
       await self.registration.showNotification(payload.title ?? "Pulse", {
         body: payload.body ?? "New message",
         tag: messageId ?? "pulse",

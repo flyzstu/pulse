@@ -18,6 +18,18 @@ export function updateMessage(id: string, input: UpdateMessageInput): Promise<Me
   return requestData<Message>(`/api/v1/messages/${id}`, { method: "PATCH", body: input });
 }
 
+export interface MarkAllReadInput {
+  channel?: string;
+  priority?: string;
+}
+
+export function markAllMessagesRead(input?: MarkAllReadInput): Promise<{ updated: number }> {
+  return requestData<{ updated: number }>("/api/v1/messages/mark-all-read", {
+    method: "POST",
+    body: input ?? {},
+  });
+}
+
 export function deleteMessage(id: string): Promise<void> {
   return request<void>(`/api/v1/messages/${id}`, { method: "DELETE", empty: true });
 }

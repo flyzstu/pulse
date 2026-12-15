@@ -596,6 +596,8 @@ export const en = {
   "toast.tokenRotated": "Token rotated",
   "toast.tokenRevoked": "Token revoked",
   "dev.minPriorityHint": "This device only receives messages at or above this priority.",
+  "toast.allMarkedRead": "Marked {n} unread messages as read",
+  "toast.noUnreadToClear": "No unread messages to clear",
 } as const;
 
 export type TKey = keyof typeof en;

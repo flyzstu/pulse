@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Archive, BellOff, Inbox, RotateCw, Search, Star } from "lucide-react";
+import { Archive, BellOff, CheckCheck, Inbox, RotateCw, Search, Star } from "lucide-react";
 import { useInbox, type InboxView } from "@/stores/inbox";
 import { useLocalPrefs } from "@/stores/settings";
-import { useChannels, useMessagesPage, useUpdateMessage } from "@/api/hooks";
+import { useChannels, useMarkAllRead, useMessagesPage, useStats, useUpdateMessage } from "@/api/hooks";
 import { useInboxParams } from "@/pages/inbox/useInboxParams";
 import { MessageListItem } from "@/components/messages/MessageListItem";
 import { FilterBar, SearchInput } from "@/components/messages/FilterBar";
@@ -39,7 +39,9 @@ export function MessageList({ selectedId, onSelect, variant }: Props) {
 
   const query = useMessagesPage(params);
   const channels = useChannels().data;
+  const unreadCount = useStats().data?.unread ?? 0;
   const update = useUpdateMessage();
+  const markAllRead = useMarkAllRead();
   const [swipedId, setSwipedId] = useState<string | null>(null);
   const pages = query.data?.pages ?? [];
   const items = useMemo(() => pages.flatMap((p) => p.data), [pages]);
@@ -81,6 +83,20 @@ export function MessageList({ selectedId, onSelect, variant }: Props) {
     },
     [update, t],
   );
+
+  const handleMarkAllRead = useCallback(() => {
+    const input =
+      params.channel || params.priority
+        ? { channel: params.channel, priority: params.priority }
+        : undefined;
+    markAllRead.mutate(input, {
+      onSuccess: (res) => {
+        if (res.updated > 0) toast(t("toast.allMarkedRead", { n: res.updated }));
+        else toast(t("toast.noUnreadToClear"));
+      },
+      onError: () => toast(t("toast.actionFailed"), { tone: "error" }),
+    });
+  }, [markAllRead, params.channel, params.priority, t]);
 
   // Desktop keyboard navigation: j/k or ArrowDown/ArrowUp moves selection.
   useEffect(() => {
@@ -156,15 +172,28 @@ export function MessageList({ selectedId, onSelect, variant }: Props) {
         <div className="space-y-2 px-4 pb-2 pt-4">
           <div className="flex items-center justify-between gap-2">
             <h1 className="text-xl font-semibold text-ink">{t(titleKey)}</h1>
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1">
               <span className="text-xs tabular-nums text-ink-tertiary">
                 {query.isFetching && !query.isFetchingNextPage ? t("list.loadingMore") : null}
               </span>
+              {unreadCount > 0 && (
+                <button
+                  type="button"
+                  onClick={handleMarkAllRead}
+                  disabled={markAllRead.isPending}
+                  className="flex h-9 items-center gap-1 rounded-md px-2 text-xs font-medium text-ink-secondary hover:bg-hover hover:text-ink active:bg-active disabled:opacity-50"
+                  aria-label={t("list.markAllRead")}
+                  title={t("list.markAllRead")}
+                >
+                  <CheckCheck className="size-4" />
+                  <span className="hidden xl:inline">{t("list.markAllRead")}</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => void query.refetch()}
                 disabled={query.isFetching}
-                className="-mr-1 flex size-11 items-center justify-center rounded-md text-ink-tertiary hover:bg-hover hover:text-ink active:bg-active disabled:opacity-50"
+                className="-mr-1 flex size-9 items-center justify-center rounded-md text-ink-tertiary hover:bg-hover hover:text-ink active:bg-active disabled:opacity-50"
                 aria-label={t("common.refresh")}
                 title={t("common.refresh")}
               >
@@ -191,6 +220,11 @@ export function MessageList({ selectedId, onSelect, variant }: Props) {
                 )}
               >
                 {t(tab.labelKey)}
+                {tab.id === "unread" && unreadCount > 0 ? (
+                  <span className="ml-1.5 rounded-full bg-brand-soft px-1.5 py-px text-xs tabular-nums text-brand">
+                    {unreadCount > 99 ? "99+" : unreadCount}
+                  </span>
+                ) : null}
               </button>
             ))}
           </div>

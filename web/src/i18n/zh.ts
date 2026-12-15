@@ -576,4 +576,6 @@ export const zh: Record<TKey, string> = {
   "toast.tokenRotated": "令牌已轮换",
   "toast.tokenRevoked": "令牌已吊销",
   "dev.minPriorityHint": "该设备只接收不低于此优先级的消息。",
+  "toast.allMarkedRead": "已将 {n} 条未读消息标为已读",
+  "toast.noUnreadToClear": "没有可清理的未读消息",
 };

@@ -36,15 +36,19 @@ interface Props {
   message?: Message;
   onBack?: () => void;
   showBack?: boolean;
+  /** Whether opening this unread message should trigger AutoMarkRead. */
+  autoMarkRead?: boolean;
 }
 
 /**
  * Contract status transitions:
  *   unread -> read; read -> unread; unread|read -> archived; archived -> unread|read.
  */
-export function MessageDetail({ message: listMessage, onBack, showBack }: Props) {
+export function MessageDetail({ message: listMessage, onBack, showBack, autoMarkRead = true }: Props) {
   const t = useT();
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const suppressedAutoReadRef = useRef<string | null>(null);
+  const autoMarkedRef = useRef<string | null>(null);
   const update = useUpdateMessage();
   const remove = useDeleteMessage();
   const timeFormat = useLocalPrefs((s) => s.timeFormat);
@@ -86,11 +90,19 @@ export function MessageDetail({ message: listMessage, onBack, showBack }: Props)
 
   const priorityVariant = PRIORITY_VARIANT[message.priority];
 
-  const handleToggleRead = () =>
+  const handleToggleRead = () => {
+    if (!isUnread) {
+      // User explicitly marked this open message as unread — prevent
+      // AutoMarkRead from flipping it right back to read.
+      suppressedAutoReadRef.current = message.id;
+    } else if (suppressedAutoReadRef.current === message.id) {
+      suppressedAutoReadRef.current = null;
+    }
     patch(
       { status: isUnread ? "read" : "unread" },
       isUnread ? t("toast.markedRead") : t("toast.markedUnread"),
     );
+  };
 
   const handleToggleStar = () =>
     patch(
@@ -191,9 +203,19 @@ export function MessageDetail({ message: listMessage, onBack, showBack }: Props)
           </div>
         ) : null}
         <ReplyThread messageId={message.id} />
-        {markReadOnOpen && isUnread && (
-          <AutoMarkRead messageId={message.id} onMark={() => patch({ status: "read" })} />
-        )}
+        {autoMarkRead &&
+          markReadOnOpen &&
+          isUnread &&
+          suppressedAutoReadRef.current !== message.id &&
+          autoMarkedRef.current !== message.id && (
+            <AutoMarkRead
+              messageId={message.id}
+              onMark={() => {
+                autoMarkedRef.current = message.id;
+                patch({ status: "read" });
+              }}
+            />
+          )}
       </div>
       <ReplyComposer key={message.id} messageId={message.id} />
 
@@ -221,7 +243,7 @@ export function MessageDetail({ message: listMessage, onBack, showBack }: Props)
 /** Marks the message read shortly after opening (local preference). */
 function AutoMarkRead({ messageId, onMark }: { messageId: string; onMark: () => void }) {
   useEffect(() => {
-    const timer = window.setTimeout(onMark, 800);
+    const timer = window.setTimeout(onMark, 400);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [messageId]);

@@ -72,6 +72,7 @@ func NewRouter(version string, db *pgxpool.Pool, vapidPublicKey, vapidPrivateKey
 		})
 		dashboard.Get("/stats", func(w http.ResponseWriter, r *http.Request) { getStats(db, w, r) })
 		dashboard.Get("/messages", func(w http.ResponseWriter, r *http.Request) { listMessages(db, w, r) })
+		dashboard.Post("/messages/mark-all-read", func(w http.ResponseWriter, r *http.Request) { markAllMessagesRead(db, w, r) })
 		dashboard.Get("/messages/{message_id}", func(w http.ResponseWriter, r *http.Request) { getMessage(db, w, r) })
 		dashboard.Patch("/messages/{message_id}", func(w http.ResponseWriter, r *http.Request) { updateMessage(db, w, r) })
 		dashboard.Delete("/messages/{message_id}", func(w http.ResponseWriter, r *http.Request) { deleteMessage(db, w, r) })

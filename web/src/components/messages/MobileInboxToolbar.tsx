@@ -1,7 +1,8 @@
 import { cn } from "@/utils";
-import { SlidersHorizontal, X } from "lucide-react";
+import { CheckCheck, SlidersHorizontal, X } from "lucide-react";
 import { useInbox, type InboxView } from "@/stores/inbox";
-import { useStats } from "@/api/hooks";
+import { useMarkAllRead, useStats } from "@/api/hooks";
+import { toast } from "@/stores/toasts";
 import { useT, type TKey } from "@/i18n";
 
 const VIEWS: Array<{ id: InboxView; labelKey: TKey }> = [
@@ -26,9 +27,27 @@ export function MobileInboxToolbar({
   const channelFilter = useInbox((s) => s.channel);
   const priorityFilter = useInbox((s) => s.priority);
   const unread = useStats().data?.unread ?? 0;
+  const markAllRead = useMarkAllRead();
 
   const filtersActive = channelFilter !== "all" || priorityFilter !== "all" || search !== "";
   const filterDotActive = channelFilter !== "all" || priorityFilter !== "all";
+
+  const handleMarkAllRead = () => {
+    const input =
+      channelFilter !== "all" || priorityFilter !== "all"
+        ? {
+            channel: channelFilter !== "all" ? channelFilter : undefined,
+            priority: priorityFilter !== "all" ? priorityFilter : undefined,
+          }
+        : undefined;
+    markAllRead.mutate(input, {
+      onSuccess: (res) => {
+        if (res.updated > 0) toast(t("toast.allMarkedRead", { n: res.updated }));
+        else toast(t("toast.noUnreadToClear"));
+      },
+      onError: () => toast(t("toast.actionFailed"), { tone: "error" }),
+    });
+  };
 
   return (
     <div className="flex items-center gap-2 border-b border-line/80 bg-surface/85 px-3 py-2 backdrop-blur-xl">
@@ -70,6 +89,19 @@ export function MobileInboxToolbar({
         >
           <X className="size-3.5" />
           {t("mobile.clear")}
+        </button>
+      ) : null}
+
+      {view === "unread" && unread > 0 ? (
+        <button
+          type="button"
+          onClick={handleMarkAllRead}
+          disabled={markAllRead.isPending}
+          className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-surface-muted text-ink-secondary transition-colors hover:text-ink active:bg-active disabled:opacity-50"
+          aria-label={t("list.markAllRead")}
+          title={t("list.markAllRead")}
+        >
+          <CheckCheck className="size-4" />
         </button>
       ) : null}
 

@@ -3,7 +3,7 @@ import { useNavigate, useParams, useOutletContext, useLocation } from "react-rou
 import { useQueryClient } from "@tanstack/react-query";
 import { useViewportMode } from "@/hooks/useViewportMode";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
-import { useChannels, useMessagesPage, useMessage } from "@/api/hooks";
+import { useChannels, useMessagesPage, useMessage, queryKeys } from "@/api/hooks";
 import { useInbox, isInboxView, SIDEBAR_VIEWS, type InboxView } from "@/stores/inbox";
 import { useInboxParams } from "@/pages/inbox/useInboxParams";
 import { MessageList } from "@/components/messages/MessageList";
@@ -31,6 +31,9 @@ export function InboxPage() {
   const view = useInbox((s) => s.view);
   const setView = useInbox((s) => s.setView);
   const [filterSheet, setFilterSheet] = useState(false);
+  const [explicitOpenId, setExplicitOpenId] = useState<string | null>(messageId ?? null);
+  const qc = useQueryClient();
+  const inboxParams = useInboxParams();
 
   // Sync ?view= query param → store (sidebar links land with ?view=starred etc.).
   const urlView = new URLSearchParams(location.search).get("view");
@@ -45,28 +48,36 @@ export function InboxPage() {
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     const current = params.get("view");
+    // On desktop, switching tabs clears any stale /inbox/:id route param so
+    // the new view's list controls the detail pane cleanly.
+    const nextPath = mode === "desktop" && messageId ? "/inbox" : location.pathname;
     if (SIDEBAR_VIEWS.includes(view)) {
-      if (current !== view) {
+      if (current !== view || nextPath !== location.pathname) {
         params.set("view", view);
-        navigate({ pathname: location.pathname, search: `?${params.toString()}` }, { replace: true });
+        navigate({ pathname: nextPath, search: `?${params.toString()}` }, { replace: true });
       }
-    } else if (current != null && isInboxView(current)) {
+    } else if ((current != null && isInboxView(current)) || nextPath !== location.pathname) {
       params.delete("view");
       const qs = params.toString();
-      navigate({ pathname: location.pathname, search: qs ? `?${qs}` : "" }, { replace: true });
+      navigate({ pathname: nextPath, search: qs ? `?${qs}` : "" }, { replace: true });
     }
-    // Only re-run when view or path changes — location.search updates from
-    // this same effect must not retrigger it.
+    // Only re-run when view changes — location updates from this same effect
+    // must not retrigger it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view, location.pathname]);
+  }, [view]);
 
   const handleSelect = useCallback(
     (id: string) => {
+      const clicked = readCachedMessages(qc, inboxParams).find((m) => m.id === id);
+      if (clicked) {
+        qc.setQueryData<Message>(queryKeys.message(id), clicked);
+      }
+      setExplicitOpenId(id);
       select(id);
       if (mode === "mobile") navigate(`/inbox/${id}`);
       else if (messageId && messageId !== id) navigate(`/inbox/${id}`, { replace: true });
     },
-    [select, mode, navigate, messageId],
+    [qc, inboxParams, select, mode, navigate, messageId],
   );
 
   const handleBack = () => {
@@ -98,6 +109,7 @@ export function InboxPage() {
     <DesktopInbox
       messageId={messageId}
       selectedId={selectedId}
+      explicitOpenId={explicitOpenId}
       select={select}
       onSelect={handleSelect}
     />
@@ -126,10 +138,11 @@ class DetailErrorBoundary extends Component<
 }
 
 /** Suspense wrapper so the detail chunk never blocks the list. */
-function Detail(props: { message?: Message; onBack?: () => void; showBack?: boolean }) {
+function Detail(props: { message?: Message; onBack?: () => void; showBack?: boolean; autoMarkRead?: boolean }) {
   const t = useT();
   return (
     <DetailErrorBoundary
+      key={props.message?.id ?? "empty"}
       fallback={
         <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center">
           <p className="text-base font-medium text-ink">{t("error.loadFailed")}</p>
@@ -155,11 +168,13 @@ function Detail(props: { message?: Message; onBack?: () => void; showBack?: bool
 function DesktopInbox({
   messageId,
   selectedId,
+  explicitOpenId,
   select,
   onSelect,
 }: {
   messageId: string | undefined;
   selectedId: string | null;
+  explicitOpenId: string | null;
   select: (id: string | null) => void;
   onSelect: (id: string) => void;
 }) {
@@ -182,7 +197,11 @@ function DesktopInbox({
   }, [messageId, selectedId, listQuery.isSuccess, cached.length > 0]);
 
   const selectedIdResolved = messageId ?? selectedId;
-  const selected = cached.find((m) => m.id === selectedIdResolved);
+  const selected =
+    cached.find((m) => m.id === selectedIdResolved) ??
+    (selectedIdResolved ? qc.getQueryData<Message>(queryKeys.message(selectedIdResolved)) : undefined);
+  const allowAutoMarkRead =
+    selectedIdResolved != null && (selectedIdResolved === explicitOpenId || selectedIdResolved === messageId);
 
   return (
     <div className="flex h-full min-h-0">
@@ -191,7 +210,7 @@ function DesktopInbox({
       </div>
       <div className="min-w-0 flex-1">
         {selected ? (
-          <Detail message={selected} />
+          <Detail message={selected} autoMarkRead={allowAutoMarkRead} />
         ) : selectedIdResolved ? (
           <DetailFallback id={selectedIdResolved} />
         ) : (
@@ -237,7 +256,9 @@ function DetailRouteLoader({ id, onBack }: { id: string; onBack: () => void }) {
   const t = useT();
   const qc = useQueryClient();
   const params = useInboxParams();
-  const cached = readCachedMessages(qc, params).find((m) => m.id === id);
+  const cached =
+    readCachedMessages(qc, params).find((m) => m.id === id) ??
+    qc.getQueryData<Message>(queryKeys.message(id));
   const query = useMessage(cached ? null : id);
 
   if (cached) return <Detail message={cached} showBack onBack={onBack} />;

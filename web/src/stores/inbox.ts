@@ -34,7 +34,7 @@ export const useInbox = create<InboxState>()((set) => ({
   priority: "all",
   selectedId: null,
 
-  setView: (view) => set({ view }),
+  setView: (view) => set((s) => (s.view === view ? s : { view, selectedId: null })),
   setSearch: (search) => set({ search }),
   setFilters: (patch) => set(patch),
   clearFilters: () => set({ channel: "all", priority: "all" }),
