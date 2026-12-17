@@ -21,6 +21,7 @@ type Config struct {
 	VAPIDPublicKey    string
 	VAPIDPrivateKey   string
 	VAPIDSubject      string
+	PublicBaseURL     string
 	ShutdownDelay     time.Duration
 
 	OIDCIssuer                string
@@ -48,6 +49,7 @@ func LoadConfig() (Config, error) {
 		VAPIDPublicKey:    os.Getenv("PULSE_VAPID_PUBLIC_KEY"),
 		VAPIDPrivateKey:   os.Getenv("PULSE_VAPID_PRIVATE_KEY"),
 		VAPIDSubject:      envOr("PULSE_VAPID_SUBJECT", "mailto:admin@example.com"),
+		PublicBaseURL:     strings.TrimRight(strings.TrimSpace(os.Getenv("PULSE_PUBLIC_BASE_URL")), "/"),
 
 		OIDCIssuer:                strings.TrimRight(os.Getenv("PULSE_OIDC_ISSUER"), "/"),
 		OIDCClientID:              os.Getenv("PULSE_OIDC_CLIENT_ID"),
@@ -119,6 +121,9 @@ func LoadConfig() (Config, error) {
 			return Config{}, fmt.Errorf("PULSE_ALLOWED_ORIGINS contains an invalid origin")
 		}
 		cfg.AllowedOrigins[i] = parsed.Scheme + "://" + parsed.Host
+	}
+	if cfg.PublicBaseURL == "" && len(cfg.AllowedOrigins) > 0 {
+		cfg.PublicBaseURL = cfg.AllowedOrigins[0]
 	}
 	switch cfg.LogLevel {
 	case "debug", "info", "warn", "error":

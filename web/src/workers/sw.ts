@@ -156,6 +156,9 @@ async function getSameOriginControlledWindows(): Promise<WindowClient[]> {
   for (const id of readyClients) {
     if (!liveIds.has(id)) readyClients.delete(id);
   }
+  for (const id of realtimeByClient.keys()) {
+    if (!liveIds.has(id)) realtimeByClient.delete(id);
+  }
   return sameOrigin.sort((a, b) => {
     const readyDiff = Number(readyClients.has(b.id)) - Number(readyClients.has(a.id));
     if (readyDiff !== 0) return readyDiff;

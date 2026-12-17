@@ -323,7 +323,11 @@ func testDevice(db *pgxpool.Pool, vapidPublicKey, vapidPrivateKey, vapidSubject,
 	})
 	if err := push.Send(ctx, endpoint, p256dh, auth, string(payloadBytes), vapidSubject, vapidPublicKey, vapidPrivateKey); err != nil {
 		slog.Warn("device test push failed", "device_id", dev.ID, "error", err)
-		writeError(w, r, 422, "test_failed", "Web Push 测试失败: "+err.Error())
+		if errors.Is(err, push.ErrSubscriptionExpired) || strings.Contains(err.Error(), "subscription expired") {
+			writeError(w, r, 422, "test_failed", "推送订阅已失效，请在浏览器中重新开启推送")
+		} else {
+			writeError(w, r, 422, "test_failed", "Web Push 测试发送失败，请检查推送订阅状态或服务端日志")
+		}
 		return
 	}
 	writeJSON(w, 200, map[string]any{"data": map[string]any{"success": true, "message": "测试通知已成功发送"}})

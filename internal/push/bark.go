@@ -81,11 +81,18 @@ func SendBark(ctx context.Context, configJSON []byte, title, body, priority, cha
 		payload["badge"] = *cfg.Badge
 	}
 
-	// 透传来自 message.payload["bark"] 的高级特性 (sound, call, volume, badge, icon, group, copy, automaticallyCopy, isArchive, level, url 等)
+	// 仅透传白名单内的 Bark 高级字段，避免覆盖 device_key/title/body 等核心字段
+	barkAllowedExtra := map[string]bool{
+		"sound": true, "call": true, "volume": true, "badge": true,
+		"icon": true, "group": true, "copy": true, "automaticallyCopy": true,
+		"isArchive": true, "level": true, "url": true, "subtitle": true,
+	}
 	if messagePayload != nil {
 		if barkExtra, ok := messagePayload["bark"].(map[string]any); ok {
 			for k, v := range barkExtra {
-				payload[k] = v
+				if barkAllowedExtra[k] {
+					payload[k] = v
+				}
 			}
 		}
 	}

@@ -65,12 +65,14 @@ func run() error {
 		Addr:              cfg.HTTPAddr,
 		Handler:           httpapi.NewRouter(cfg.Version, db.Pool, cfg.VAPIDPublicKey, cfg.VAPIDPrivateKey, cfg.VAPIDSubject, cfg.DataEncryptionKey, cfg.AllowedOrigins, logger, oidcConfigs...),
 		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       30 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
 
 	serviceCtx, cancelService := context.WithCancel(context.Background())
 	defer cancelService()
 	backgroundWorker := worker.New(db.Pool, logger, cfg.VAPIDPublicKey, cfg.VAPIDPrivateKey, cfg.VAPIDSubject, cfg.DataEncryptionKey)
+	backgroundWorker.SetPublicBaseURL(cfg.PublicBaseURL)
 	workerDone := make(chan struct{})
 	go func() {
 		defer close(workerDone)

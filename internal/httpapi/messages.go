@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -600,7 +601,7 @@ func contains(values []string, value string) bool {
 	return false
 }
 func equalBytes(a, b []byte) bool     { return len(a) == len(b) && subtleCompare(a, b) }
-func subtleCompare(a, b []byte) bool  { return fmt.Sprintf("%x", a) == fmt.Sprintf("%x", b) }
+func subtleCompare(a, b []byte) bool  { return subtle.ConstantTimeCompare(a, b) == 1 }
 func sha256Bytes(value []byte) []byte { sum := sha256.Sum256(value); return sum[:] }
 func parseOptionalTime(v string) (*time.Time, error) {
 	if v == "" {

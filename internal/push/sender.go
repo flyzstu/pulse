@@ -25,6 +25,10 @@ func ValidateEndpoint(ctx context.Context, raw string) error {
 	return err
 }
 
+// ErrSubscriptionExpired indicates the push service returned 404/410 for a
+// subscription that should be disabled rather than retried.
+var ErrSubscriptionExpired = errors.New("subscription expired")
+
 func Send(ctx context.Context, endpoint, p256dh, auth, payload, subject, publicKey, privateKey string) error {
 	return sendWith(ctx, endpoint, p256dh, auth, payload, subject, publicKey, privateKey, net.DefaultResolver.LookupIPAddr, (&net.Dialer{Timeout: 5 * time.Second}).DialContext)
 }
@@ -72,7 +76,7 @@ func sendWith(ctx context.Context, endpoint, p256dh, auth, payload, subject, pub
 	}
 	defer response.Body.Close()
 	if response.StatusCode == http.StatusGone || response.StatusCode == http.StatusNotFound {
-		return errors.New("subscription expired")
+		return ErrSubscriptionExpired
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		body, _ := io.ReadAll(io.LimitReader(response.Body, 512))

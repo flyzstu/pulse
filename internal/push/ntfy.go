@@ -67,11 +67,17 @@ func SendNtfy(ctx context.Context, configJSON []byte, title, body, priority, cha
 		payload["click"] = clickURL
 	}
 
-	// 透传来自 message.payload["ntfy"] 的高级特性 (actions, tags, attach, icon, click, email 等)
+	// 仅透传白名单内的 ntfy 高级字段，避免覆盖 topic/title/message 等核心字段
+	ntfyAllowedExtra := map[string]bool{
+		"actions": true, "tags": true, "attach": true, "icon": true,
+		"click": true, "email": true, "delay": true, "filename": true, "markdown": true,
+	}
 	if messagePayload != nil {
 		if ntfyExtra, ok := messagePayload["ntfy"].(map[string]any); ok {
 			for k, v := range ntfyExtra {
-				payload[k] = v
+				if ntfyAllowedExtra[k] {
+					payload[k] = v
+				}
 			}
 		}
 	}

@@ -376,7 +376,7 @@ func deleteChannel(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 func getSettings(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 	var theme, channel string
 	var quiet []byte
-	err := db.QueryRow(r.Context(), `SELECT s.theme,c.slug,s.quiet_hours FROM user_settings s JOIN channels c ON c.id=s.default_channel_id WHERE singleton=true`).Scan(&theme, &channel, &quiet)
+	err := db.QueryRow(r.Context(), `SELECT s.theme,COALESCE(c.slug,'general'),s.quiet_hours FROM user_settings s LEFT JOIN channels c ON c.id=s.default_channel_id WHERE singleton=true`).Scan(&theme, &channel, &quiet)
 	if err != nil {
 		writeError(w, r, 500, "internal_error", "Unable to load settings")
 		return

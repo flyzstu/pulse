@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -20,15 +21,21 @@ import (
 	"github.com/pulse/pulse-server/internal/security"
 )
 
-const maxDeliveryAttempts = 10
+const (
+	maxDeliveryAttempts = 10
+	deliveryConcurrency = 8
+	defaultCleanupEvery = 15 * time.Minute
+)
 
 type Worker struct {
 	db                *pgxpool.Pool
 	logger            *slog.Logger
 	poll              time.Duration
+	cleanupEvery      time.Duration
 	vapidPublic       string
 	vapidPrivate      string
 	vapidSubject      string
+	publicBaseURL     string
 	dataEncryptionKey string
 	pushSender        func(ctx context.Context, endpoint, p256dh, auth, payload, subject, publicKey, privateKey string) error
 }
@@ -263,12 +270,37 @@ func notificationBody(markdown string) string {
 }
 
 func New(db *pgxpool.Pool, logger *slog.Logger, vapidPublic, vapidPrivate, vapidSubject, dataEncryptionKey string) *Worker {
-	return &Worker{db: db, logger: logger, poll: time.Second, vapidPublic: vapidPublic, vapidPrivate: vapidPrivate, vapidSubject: vapidSubject, dataEncryptionKey: dataEncryptionKey}
+	return &Worker{
+		db:                db,
+		logger:            logger,
+		poll:              time.Second,
+		cleanupEvery:      defaultCleanupEvery,
+		vapidPublic:       vapidPublic,
+		vapidPrivate:      vapidPrivate,
+		vapidSubject:      vapidSubject,
+		dataEncryptionKey: dataEncryptionKey,
+	}
 }
 
 func (w *Worker) Run(ctx context.Context) {
-	ticker := time.NewTicker(w.poll)
+	poll := w.poll
+	if poll <= 0 {
+		poll = time.Second
+	}
+	cleanupEvery := w.cleanupEvery
+	if cleanupEvery <= 0 {
+		cleanupEvery = defaultCleanupEvery
+	}
+
+	ticker := time.NewTicker(poll)
 	defer ticker.Stop()
+	cleanupTicker := time.NewTicker(cleanupEvery)
+	defer cleanupTicker.Stop()
+
+	// Run one cleanup pass at startup, then at low frequency (default 15m) so
+	// retention/pruning queries never contend with the 1s delivery loop.
+	w.runCleanups(ctx)
+
 	for {
 		if err := w.processOutbox(ctx); err != nil && ctx.Err() == nil {
 			w.logger.ErrorContext(ctx, "outbox worker batch failed", "error", err)
@@ -276,20 +308,31 @@ func (w *Worker) Run(ctx context.Context) {
 		if err := w.processDeliveries(ctx); err != nil && ctx.Err() == nil {
 			w.logger.ErrorContext(ctx, "push delivery batch failed", "error", err)
 		}
-		if err := w.cleanupExpiredSubscriptions(ctx); err != nil && ctx.Err() == nil {
-			w.logger.ErrorContext(ctx, "subscription cleanup failed", "error", err)
-		}
-		if err := w.cleanupExpiredSessions(ctx); err != nil && ctx.Err() == nil {
-			w.logger.ErrorContext(ctx, "session cleanup failed", "error", err)
-		}
-		if err := w.cleanupExpiredEvents(ctx); err != nil && ctx.Err() == nil {
-			w.logger.ErrorContext(ctx, "event retention cleanup failed", "error", err)
-		}
 		select {
 		case <-ctx.Done():
 			return
+		case <-cleanupTicker.C:
+			w.runCleanups(ctx)
 		case <-ticker.C:
 		}
+	}
+}
+
+func (w *Worker) runCleanups(ctx context.Context) {
+	if err := w.cleanupExpiredSubscriptions(ctx); err != nil && ctx.Err() == nil {
+		w.logger.ErrorContext(ctx, "subscription cleanup failed", "error", err)
+	}
+	if err := w.cleanupExpiredSessions(ctx); err != nil && ctx.Err() == nil {
+		w.logger.ErrorContext(ctx, "session cleanup failed", "error", err)
+	}
+	if err := w.cleanupExpiredWSTickets(ctx); err != nil && ctx.Err() == nil {
+		w.logger.ErrorContext(ctx, "ws ticket cleanup failed", "error", err)
+	}
+	if err := w.cleanupExpiredIdempotencyRecords(ctx); err != nil && ctx.Err() == nil {
+		w.logger.ErrorContext(ctx, "idempotency record cleanup failed", "error", err)
+	}
+	if err := w.cleanupExpiredEvents(ctx); err != nil && ctx.Err() == nil {
+		w.logger.ErrorContext(ctx, "event retention cleanup failed", "error", err)
 	}
 }
 func (w *Worker) ProcessDeliveriesOnce(ctx context.Context) error {
@@ -301,6 +344,10 @@ func (w *Worker) ProcessOutboxOnce(ctx context.Context) error {
 }
 func (w *Worker) SetPushSender(fn func(ctx context.Context, endpoint, p256dh, auth, payload, subject, publicKey, privateKey string) error) {
 	w.pushSender = fn
+}
+
+func (w *Worker) SetPublicBaseURL(baseURL string) {
+	w.publicBaseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
 }
 
 func (w *Worker) processOutbox(ctx context.Context) error {
@@ -346,103 +393,122 @@ func (w *Worker) processDeliveries(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	for _, item := range batch {
-		var resultErr error
-		status := 0
-		bodyStr := ""
-		if item.Body != nil {
-			bodyStr = notificationBody(*item.Body)
-		}
-
-		switch {
-		case item.SubscriptionID != nil:
-			if w.vapidPublic == "" || w.vapidPrivate == "" {
-				resultErr = errors.New("VAPID keys are not configured")
-				break
-			}
-			p256dh, decryptErr := security.Decrypt(w.dataEncryptionKey, item.P256DH)
-			if decryptErr != nil {
-				resultErr = errors.New("unable to decrypt push subscription")
-				break
-			}
-			auth, decryptErr := security.Decrypt(w.dataEncryptionKey, item.Auth)
-			if decryptErr != nil {
-				resultErr = errors.New("unable to decrypt push subscription")
-				break
-			}
-			sendFn := w.pushSender
-			if sendFn == nil {
-				sendFn = push.Send
-			}
-			resultErr = sendFn(ctx, item.Endpoint, p256dh, auth, string(item.Payload), w.vapidSubject, w.vapidPublic, w.vapidPrivate)
-			if resultErr == nil {
-				status = 201
-			}
-		case item.DestinationID != nil:
-			clickURL := extractClickURL(item.MessagePayload)
-			if clickURL == "" && item.MessageID != nil {
-				clickURL = "https://pulse.fly97.fun:8443/inbox/" + item.MessageID.String()
-			}
-			decryptedConfig, decryptErr := func() ([]byte, error) {
-				var cfgMap map[string]any
-				if err := json.Unmarshal(item.DestinationConfig, &cfgMap); err != nil {
-					return nil, err
-				}
-				dec, err := decryptDestinationConfig(w.dataEncryptionKey, cfgMap)
-				if err != nil {
-					return nil, err
-				}
-				return json.Marshal(dec)
-			}()
-			if decryptErr != nil {
-				resultErr = fmt.Errorf("unable to decrypt destination config: %w", decryptErr)
-				break
-			}
-			switch item.DestinationType {
-			case "bark":
-				resultErr = push.SendBark(ctx, decryptedConfig, item.Title, bodyStr, item.Priority, item.ChannelSlug, clickURL, item.MessagePayload)
-			case "ntfy":
-				resultErr = push.SendNtfy(ctx, decryptedConfig, item.Title, bodyStr, item.Priority, item.ChannelSlug, clickURL, item.MessagePayload)
-			case "webhook":
-				resultErr = push.SendWebhook(ctx, decryptedConfig, item.MessageID.String(), item.Title, bodyStr, item.Priority, item.ChannelSlug, item.MessagePayload)
-			default:
-				resultErr = fmt.Errorf("unsupported destination type %q", item.DestinationType)
-			}
-			if resultErr == nil {
-				status = 200
-			}
-		default:
-			resultErr = errors.New("delivery attempt has no subscription or destination")
-		}
-
-		if resultErr == nil {
-			if err := w.recordDeliveryState(ctx, item, "sent", nil, nil, &status); err != nil {
-				return err
-			}
-			continue
-		}
-		if strings.Contains(resultErr.Error(), "subscription expired") {
-			if err := w.recordDeliveryState(ctx, item, "expired", resultErr, nil, nil); err != nil {
-				return err
-			}
-			continue
-		}
-		var attempts int
-		if err := w.db.QueryRow(ctx, `SELECT attempt_number FROM delivery_attempts WHERE id=$1`, item.ID).Scan(&attempts); err != nil {
-			return err
-		}
-		if attempts+1 >= maxDeliveryAttempts {
-			if err := w.recordDeliveryState(ctx, item, "failed", resultErr, nil, nil); err != nil {
-				return err
-			}
-			continue
-		}
-		delay := retryDelay(attempts)
-		if err := w.recordDeliveryState(ctx, item, "failed_retry", resultErr, &delay, nil); err != nil {
-			return err
-		}
+	if len(batch) == 0 {
+		return nil
 	}
-	return nil
+
+	sem := make(chan struct{}, deliveryConcurrency)
+	var (
+		wg   sync.WaitGroup
+		mu   sync.Mutex
+		errs []error
+	)
+	for _, item := range batch {
+		item := item
+		sem <- struct{}{}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer func() { <-sem }()
+			if err := w.deliverOne(ctx, item); err != nil {
+				mu.Lock()
+				errs = append(errs, err)
+				mu.Unlock()
+			}
+		}()
+	}
+	wg.Wait()
+	return errors.Join(errs...)
+}
+
+func (w *Worker) deliverOne(ctx context.Context, item delivery) error {
+	var resultErr error
+	status := 0
+	bodyStr := ""
+	if item.Body != nil {
+		bodyStr = notificationBody(*item.Body)
+	}
+
+	switch {
+	case item.SubscriptionID != nil:
+		if w.vapidPublic == "" || w.vapidPrivate == "" {
+			resultErr = errors.New("VAPID keys are not configured")
+			break
+		}
+		p256dh, decryptErr := security.Decrypt(w.dataEncryptionKey, item.P256DH)
+		if decryptErr != nil {
+			resultErr = errors.New("unable to decrypt push subscription")
+			break
+		}
+		auth, decryptErr := security.Decrypt(w.dataEncryptionKey, item.Auth)
+		if decryptErr != nil {
+			resultErr = errors.New("unable to decrypt push subscription")
+			break
+		}
+		sendFn := w.pushSender
+		if sendFn == nil {
+			sendFn = push.Send
+		}
+		resultErr = sendFn(ctx, item.Endpoint, p256dh, auth, string(item.Payload), w.vapidSubject, w.vapidPublic, w.vapidPrivate)
+		if resultErr == nil {
+			status = 201
+		}
+	case item.DestinationID != nil:
+		clickURL := extractClickURL(item.MessagePayload)
+		if clickURL == "" && item.MessageID != nil {
+			base := w.publicBaseURL
+			if base == "" {
+				base = "https://pulse.fly97.fun:8443"
+			}
+			clickURL = base + "/inbox/" + item.MessageID.String()
+		}
+		decryptedConfig, decryptErr := func() ([]byte, error) {
+			var cfgMap map[string]any
+			if err := json.Unmarshal(item.DestinationConfig, &cfgMap); err != nil {
+				return nil, err
+			}
+			dec, err := decryptDestinationConfig(w.dataEncryptionKey, cfgMap)
+			if err != nil {
+				return nil, err
+			}
+			return json.Marshal(dec)
+		}()
+		if decryptErr != nil {
+			resultErr = fmt.Errorf("unable to decrypt destination config: %w", decryptErr)
+			break
+		}
+		switch item.DestinationType {
+		case "bark":
+			resultErr = push.SendBark(ctx, decryptedConfig, item.Title, bodyStr, item.Priority, item.ChannelSlug, clickURL, item.MessagePayload)
+		case "ntfy":
+			resultErr = push.SendNtfy(ctx, decryptedConfig, item.Title, bodyStr, item.Priority, item.ChannelSlug, clickURL, item.MessagePayload)
+		case "webhook":
+			resultErr = push.SendWebhook(ctx, decryptedConfig, item.MessageID.String(), item.Title, bodyStr, item.Priority, item.ChannelSlug, item.MessagePayload)
+		default:
+			resultErr = fmt.Errorf("unsupported destination type %q", item.DestinationType)
+		}
+		if resultErr == nil {
+			status = 200
+		}
+	default:
+		resultErr = errors.New("delivery attempt has no subscription or destination")
+	}
+
+	if resultErr == nil {
+		return w.recordDeliveryState(ctx, item, "sent", nil, nil, &status)
+	}
+	if errors.Is(resultErr, push.ErrSubscriptionExpired) || strings.Contains(resultErr.Error(), "subscription expired") {
+		return w.recordDeliveryState(ctx, item, "expired", resultErr, nil, nil)
+	}
+	var attempts int
+	if err := w.db.QueryRow(ctx, `SELECT attempt_number FROM delivery_attempts WHERE id=$1`, item.ID).Scan(&attempts); err != nil {
+		return err
+	}
+	if attempts+1 >= maxDeliveryAttempts {
+		return w.recordDeliveryState(ctx, item, "failed", resultErr, nil, nil)
+	}
+	delay := retryDelay(attempts)
+	return w.recordDeliveryState(ctx, item, "failed_retry", resultErr, &delay, nil)
 }
 
 func (w *Worker) recordDeliveryState(ctx context.Context, item delivery, state string, cause error, delay *time.Duration, responseStatus *int) error {
@@ -542,7 +608,7 @@ func (w *Worker) claimDeliveries(ctx context.Context, limit int) ([]delivery, er
 		return nil, err
 	}
 	for _, item := range batch {
-		if _, err := tx.Exec(ctx, `UPDATE delivery_attempts SET claimed_until=now()+interval '2 minutes' WHERE id=$1`, item.ID); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE delivery_attempts SET claimed_until=now()+interval '10 minutes' WHERE id=$1`, item.ID); err != nil {
 			return nil, err
 		}
 	}
@@ -559,6 +625,16 @@ func (w *Worker) cleanupExpiredSubscriptions(ctx context.Context) error {
 
 func (w *Worker) cleanupExpiredSessions(ctx context.Context) error {
 	_, err := w.db.Exec(ctx, `DELETE FROM sessions WHERE expires_at < now() - interval '7 days'`)
+	return err
+}
+
+func (w *Worker) cleanupExpiredWSTickets(ctx context.Context) error {
+	_, err := w.db.Exec(ctx, `DELETE FROM ws_tickets WHERE expires_at < now() - interval '1 hour'`)
+	return err
+}
+
+func (w *Worker) cleanupExpiredIdempotencyRecords(ctx context.Context) error {
+	_, err := w.db.Exec(ctx, `DELETE FROM idempotency_records WHERE created_at < now() - interval '30 days'`)
 	return err
 }
 

@@ -71,7 +71,7 @@ func channelAuth(db *pgxpool.Pool, next http.Handler) http.Handler {
 			writeError(w, r, http.StatusUnauthorized, "unauthorized", "Invalid channel token")
 			return
 		}
-		_, _ = db.Exec(r.Context(), `UPDATE channel_tokens SET last_used_at=now() WHERE id=$1`, identity.TokenID)
+		_, _ = db.Exec(r.Context(), `UPDATE channel_tokens SET last_used_at=now() WHERE id=$1 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')`, identity.TokenID)
 		ctx := context.WithValue(r.Context(), authContextKey{}, identity)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
