@@ -33,6 +33,11 @@
       "type": "string",
       "maxLength": 64,
       "description": "Channel slug of the message (e.g. 'alerts'); informational. Optional."
+    },
+    "click_url": {
+      "type": "string",
+      "maxLength": 2048,
+      "description": "Optional click target derived from message.payload.click_url. Restricted to http(s) with host or allowlisted custom app schemes (t3code, t3code-dev, t3code-preview) with host. Takes priority over /inbox/{message_id}; omitted automatically if needed to stay within the Web Push 4096-byte encrypted record limit."
     }
   }
 }

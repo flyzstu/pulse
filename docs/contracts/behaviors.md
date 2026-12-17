@@ -32,7 +32,7 @@
 | B24 | 目的地 `min_priority`：低于阈值 → 不创建该目的地 attempt | v2.0 §4 | SQL 比较 priority rank | 目的地表单可设置 |
 | B25 | 每条目的地独立 attempt：Bark 成功、ntfy 失败时只重试 ntfy；超过 10 次置 `failed` + `completed_at` | v2.0 §4 | 一对一 attempt + 重试上限 | 无感知 |
 | B26 | `POST /messages` 不再接受 `devices`；定向通过专用频道实现 | v2.0 §6 | 未知字段 400 | 不提供按消息选设备 |
-| B27 | push payload 符合 `push-payload-v1.schema.json`；点击跳转 `/inbox/{message_id}` | AMENDMENTS §3 | 发送合 Schema JSON | SW 防御性解析 + 跳转 |
+| B27 | push payload 符合 `push-payload-v1.schema.json`；有合法 `click_url` 时优先跳转该目标，否则回退 `/inbox/{message_id}` | AMENDMENTS §3 | 发送合 Schema JSON；按字节上限优先裁剪正文、必要时丢弃 `click_url` | SW 防御性解析、协议校验、ACK 回退与跳转 |
 | B28 | `POST /api/v1/ws-ticket`：单次、60s TTL；无效 ticket → 401 | AMENDMENTS-v1.2 §3 | 一次性校验 | 每次连接新取 ticket |
 | B29 | 服务端按 `heartbeat_interval_seconds` 期待 `client.ping`；2× 间隔无 ping 断开 | AMENDMENTS §1 | 断开空闲连接 | 按 interval 发 ping |
 | B30 | Settings PATCH 部分更新：只传 `theme` 不影响 `default_channel`；`quiet_hours: null` 合法 | v1.0 | minProperties 语义 | 只发变更字段 |

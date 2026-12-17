@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"math"
 	"math/rand/v2"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -56,6 +57,54 @@ type pushMessage struct {
 	Body     *string
 	Priority string
 	Channel  string
+	ClickURL string
+}
+
+const (
+	maxClickURLLength   = 2048
+	// Web Push (RFC 8291) caps encrypted records at 4096 bytes (~103 bytes
+	// framing/AEAD overhead). Keep serialized JSON safely under that ceiling so
+	// click_url + multibyte text never causes deterministic push failures.
+	maxPushPayloadBytes = 3800
+)
+
+// extractClickURL returns a safe click target from message.payload["click_url"]
+// when present. Only http(s) and allowlisted custom app schemes are permitted.
+func extractClickURL(payload map[string]any) string {
+	if payload == nil {
+		return ""
+	}
+	raw, ok := payload["click_url"].(string)
+	if !ok {
+		return ""
+	}
+	raw = strings.TrimSpace(raw)
+	if raw == "" || len(raw) > maxClickURLLength {
+		return ""
+	}
+	for _, r := range raw {
+		if r < 0x20 || r == 0x7f {
+			return ""
+		}
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme == "" {
+		return ""
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "http", "https":
+		if u.Host == "" {
+			return ""
+		}
+		return raw
+	case "t3code", "t3code-dev", "t3code-preview":
+		if u.Host == "" {
+			return ""
+		}
+		return raw
+	default:
+		return ""
+	}
 }
 
 func marshalPushPayload(message pushMessage) ([]byte, error) {
@@ -63,13 +112,66 @@ func marshalPushPayload(message pushMessage) ([]byte, error) {
 	if message.Body != nil {
 		body = notificationBody(*message.Body)
 	}
-	return json.Marshal(map[string]any{
-		"message_id": message.ID.String(),
-		"title":      message.Title,
-		"body":       body,
-		"priority":   message.Priority,
-		"channel":    message.Channel,
-	})
+	build := func(b, clickURL string) ([]byte, error) {
+		out := map[string]any{
+			"message_id": message.ID.String(),
+			"title":      message.Title,
+			"body":       b,
+			"priority":   message.Priority,
+			"channel":    message.Channel,
+		}
+		if clickURL != "" {
+			out["click_url"] = clickURL
+		}
+		return json.Marshal(out)
+	}
+
+	fitBody := func(b, clickURL string) ([]byte, bool, error) {
+		raw, err := build(b, clickURL)
+		if err != nil || len(raw) <= maxPushPayloadBytes {
+			return raw, err == nil, err
+		}
+		runes := []rune(b)
+		if len(runes) == 0 {
+			return raw, false, nil
+		}
+		// Binary search the longest rune prefix (+ "…") that fits within budget.
+		lo, hi := 0, len(runes)-1
+		var best []byte
+		for lo <= hi {
+			mid := (lo + hi) / 2
+			candidate := ""
+			if mid > 0 {
+				candidate = string(runes[:mid]) + "…"
+			}
+			cRaw, err := build(candidate, clickURL)
+			if err != nil {
+				return nil, false, err
+			}
+			if len(cRaw) <= maxPushPayloadBytes {
+				best = cRaw
+				lo = mid + 1
+			} else {
+				hi = mid - 1
+			}
+		}
+		if best != nil {
+			return best, true, nil
+		}
+		return raw, false, nil
+	}
+
+	raw, ok, err := fitBody(body, message.ClickURL)
+	if err != nil || ok {
+		return raw, err
+	}
+	// If trimming body to empty still exceeds budget (e.g., long click_url +
+	// multibyte title), drop click_url so the core notification still delivers.
+	if message.ClickURL != "" {
+		raw, _, err = fitBody(body, "")
+		return raw, err
+	}
+	return raw, nil
 }
 
 const notificationBodyLimit = 500
@@ -277,8 +379,8 @@ func (w *Worker) processDeliveries(ctx context.Context) error {
 				status = 201
 			}
 		case item.DestinationID != nil:
-			clickURL := ""
-			if item.MessageID != nil {
+			clickURL := extractClickURL(item.MessagePayload)
+			if clickURL == "" && item.MessageID != nil {
 				clickURL = "https://pulse.fly97.fun:8443/inbox/" + item.MessageID.String()
 			}
 			decryptedConfig, decryptErr := func() ([]byte, error) {
@@ -420,7 +522,14 @@ func (w *Worker) claimDeliveries(ctx context.Context, limit int) ([]delivery, er
 			_ = json.Unmarshal(rawPayload, &item.MessagePayload)
 		}
 		if item.SubscriptionID != nil {
-			payload, err := marshalPushPayload(pushMessage{ID: *item.MessageID, Title: item.Title, Body: item.Body, Priority: item.Priority, Channel: item.ChannelSlug})
+			payload, err := marshalPushPayload(pushMessage{
+				ID:       *item.MessageID,
+				Title:    item.Title,
+				Body:     item.Body,
+				Priority: item.Priority,
+				Channel:  item.ChannelSlug,
+				ClickURL: extractClickURL(item.MessagePayload),
+			})
 			if err != nil {
 				return nil, fmt.Errorf("marshal push payload: %w", err)
 			}

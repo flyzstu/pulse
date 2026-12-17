@@ -179,15 +179,107 @@ function AuthenticatedApp() {
 
   // SW navigation from notification clicks.
   useEffect(() => {
-    const onMessage = (e: MessageEvent) => {
-      if (e.data?.type === "navigate" && typeof e.data.path === "string") {
-        window.location.hash = "";
-        history.pushState(null, "", e.data.path);
-        window.dispatchEvent(new PopStateEvent("popstate"));
+    const allowedSchemes = new Set(["t3code:", "t3code-dev:", "t3code-preview:"]);
+    const spaPrefixes = ["/inbox", "/overview", "/channels", "/devices", "/settings"];
+    const handledIds = new Set<string>();
+
+    const isSafeAppUrl = (raw: string): boolean => {
+      const trimmed = raw.trim();
+      if (!trimmed || trimmed.length > 2048 || /[\x00-\x1f\x7f]/.test(trimmed)) return false;
+      try {
+        const parsed = new URL(trimmed);
+        return allowedSchemes.has(parsed.protocol) && Boolean(parsed.host);
+      } catch {
+        return false;
       }
     };
+
+    const isSpaPath = (pathname: string): boolean =>
+      pathname === "/" || spaPrefixes.some((p) => pathname === p || pathname.startsWith(`${p}/`));
+
+    const navigateInApp = (rawPath: string) => {
+      try {
+        const target = new URL(rawPath, window.location.origin);
+        if (target.origin !== window.location.origin) return;
+        if (isSpaPath(target.pathname)) {
+          history.pushState(null, "", `${target.pathname}${target.search}${target.hash}`);
+          window.dispatchEvent(new PopStateEvent("popstate"));
+        } else {
+          window.location.assign(target.toString());
+        }
+      } catch {
+        // ignore malformed path
+      }
+    };
+
+    const rememberHandled = (id: unknown): boolean => {
+      if (typeof id !== "string" || !id) return false;
+      if (handledIds.has(id)) return true;
+      handledIds.add(id);
+      if (handledIds.size > 100) {
+        const oldest = handledIds.values().next().value;
+        if (oldest) handledIds.delete(oldest);
+      }
+      return false;
+    };
+
+    // Cold-start deep link handoff: consume one-time token from SW rather than
+    // accepting raw ?open= URLs from arbitrary external links.
+    const params = new URLSearchParams(window.location.search);
+    const openToken = params.get("open_token");
+    if (openToken) {
+      params.delete("open_token");
+      const qs = params.toString();
+      history.replaceState(null, "", `${window.location.pathname}${qs ? `?${qs}` : ""}${window.location.hash}`);
+
+      const consumeToken = async () => {
+        const sw = navigator.serviceWorker?.controller ?? (await navigator.serviceWorker?.ready)?.active;
+        if (!sw) return;
+        const url = await new Promise<string | null>((resolve) => {
+          const channel = new MessageChannel();
+          const timer = window.setTimeout(() => resolve(null), 1500);
+          channel.port1.onmessage = (ev: MessageEvent) => {
+            window.clearTimeout(timer);
+            resolve(typeof ev.data?.url === "string" ? ev.data.url : null);
+          };
+          sw.postMessage({ type: "consume-open-token", token: openToken }, [channel.port2]);
+        });
+        if (url && isSafeAppUrl(url)) {
+          window.location.href = url;
+        }
+      };
+      void consumeToken();
+    }
+
+    const onMessage = (e: MessageEvent) => {
+      const type = e.data?.type;
+      if (type !== "navigate" && type !== "open-external") return;
+      e.ports?.[0]?.postMessage({ ack: true });
+      if (rememberHandled(e.data?.id)) return;
+
+      if (type === "navigate" && typeof e.data.path === "string") {
+        navigateInApp(e.data.path);
+      } else if (type === "open-external" && typeof e.data.url === "string") {
+        if (typeof e.data.path === "string") {
+          navigateInApp(e.data.path);
+        }
+        if (isSafeAppUrl(e.data.url)) {
+          window.location.href = e.data.url;
+        }
+      }
+    };
+
+    const announceReady = () => {
+      navigator.serviceWorker?.controller?.postMessage({ type: "client-ready" });
+    };
+
     navigator.serviceWorker?.addEventListener("message", onMessage);
-    return () => navigator.serviceWorker?.removeEventListener("message", onMessage);
+    navigator.serviceWorker?.addEventListener("controllerchange", announceReady);
+    announceReady();
+    return () => {
+      navigator.serviceWorker?.removeEventListener("message", onMessage);
+      navigator.serviceWorker?.removeEventListener("controllerchange", announceReady);
+    };
   }, []);
 
   // Expose connection state to the UI stores the layout already consumes.
