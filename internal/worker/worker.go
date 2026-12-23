@@ -33,6 +33,11 @@ type FCMSender interface {
 	Send(ctx context.Context, token string, data map[string]string, priority string) error
 }
 
+// errDeviceUnavailable reports a device that exists but must not receive this
+// attempt (disabled or revoked). Terminal without retries and without touching
+// the stored token: re-enabling the device keeps its token intact.
+var errDeviceUnavailable = errors.New("device push unavailable (disabled or revoked)")
+
 type Worker struct {
 	db                *pgxpool.Pool
 	logger            *slog.Logger
@@ -54,6 +59,8 @@ type delivery struct {
 	DestinationID     *uuid.UUID
 	DeviceID          *uuid.UUID
 	FCMToken          string
+	DeviceEnabled     bool
+	DeviceRevoked     bool
 	Endpoint          string
 	P256DH            string
 	Auth              string
@@ -487,6 +494,18 @@ func (w *Worker) deliverOne(ctx context.Context, item delivery) error {
 			resultErr = push.ErrFCMNotConfigured
 			break
 		}
+		if item.FCMToken == "" {
+			// Token was cleared (logout/unregister/expiry) after this attempt
+			// was enqueued: the message is undeliverable, terminate it. The
+			// expiry update below matches on the delivered token, so this is a
+			// no-op against any newly rotated token.
+			resultErr = push.ErrSubscriptionExpired
+			break
+		}
+		if !item.DeviceEnabled || item.DeviceRevoked {
+			resultErr = errDeviceUnavailable
+			break
+		}
 		data, dataErr := push.FCMDataFromPayload(item.Payload)
 		if dataErr != nil {
 			resultErr = fmt.Errorf("decode push payload: %w", dataErr)
@@ -541,8 +560,9 @@ func (w *Worker) deliverOne(ctx context.Context, item delivery) error {
 	if errors.Is(resultErr, push.ErrSubscriptionExpired) || strings.Contains(resultErr.Error(), "subscription expired") {
 		return w.recordDeliveryState(ctx, item, "expired", resultErr, nil, nil)
 	}
-	if errors.Is(resultErr, push.ErrFCMNotConfigured) {
-		// Terminal by design: retrying cannot succeed without credentials.
+	if errors.Is(resultErr, push.ErrFCMNotConfigured) || errors.Is(resultErr, errDeviceUnavailable) {
+		// Terminal by design: retrying cannot succeed (no credentials, or the
+		// device is disabled/revoked). The stored token is left untouched.
 		return w.recordDeliveryState(ctx, item, "failed", resultErr, nil, nil)
 	}
 	var attempts int
@@ -574,10 +594,13 @@ func (w *Worker) recordDeliveryState(ctx context.Context, item delivery, state s
 		if err == nil && item.SubscriptionID != nil {
 			_, err = tx.Exec(ctx, `UPDATE push_subscriptions SET disabled_at=now(),updated_at=now() WHERE id=$1`, *item.SubscriptionID)
 		}
-		if err == nil && item.DeviceID != nil {
+		if err == nil && item.DeviceID != nil && item.FCMToken != "" {
 			// FCM token is gone for good (UNREGISTERED/invalid): disable it
 			// instead of retrying, mirroring the subscription expiry path.
-			_, err = tx.Exec(ctx, `UPDATE devices SET fcm_token=NULL,fcm_disabled_at=now(),updated_at=now() WHERE id=$1 AND fcm_token IS NOT NULL`, *item.DeviceID)
+			// Match on the token this attempt actually delivered to: if the
+			// device rotated to a new token meanwhile, the UPDATE is a no-op
+			// and the freshly rotated token stays active.
+			_, err = tx.Exec(ctx, `UPDATE devices SET fcm_token=NULL,fcm_disabled_at=now(),updated_at=now() WHERE id=$1 AND fcm_token=$2`, *item.DeviceID, item.FCMToken)
 		}
 	case "failed":
 		_, err = tx.Exec(ctx, `UPDATE delivery_attempts SET status='failed',attempt_number=attempt_number+1,error=$2,completed_at=now(),claimed_until=NULL WHERE id=$1`, item.ID, errorText)
@@ -603,10 +626,14 @@ func (w *Worker) claimDeliveries(ctx context.Context, limit int) ([]delivery, er
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	// Device attempts are claimed even when the token was cleared or the
+	// device was disabled/revoked after enqueueing: deliverOne terminates
+	// them instead of leaving rows pending forever.
 	rows, err := tx.Query(ctx, `SELECT d.id, d.message_id, d.subscription_id, d.destination_id, d.device_id,
 		COALESCE(p.endpoint, ''), COALESCE(p.p256dh, ''), COALESCE(p.auth, ''),
 		COALESCE(t.type, ''), COALESCE(t.config, '{}'::jsonb),
-		m.title, m.body, m.priority, m.payload, c.slug, COALESCE(dm.fcm_token, '')
+		m.title, m.body, m.priority, m.payload, c.slug,
+		COALESCE(dm.fcm_token, ''), COALESCE(dm.enabled, false), dm.revoked_at IS NOT NULL
 		FROM delivery_attempts d
 		JOIN messages m ON m.id=d.message_id
 		JOIN channels c ON c.id=m.channel_id
@@ -616,7 +643,7 @@ func (w *Worker) claimDeliveries(ctx context.Context, limit int) ([]delivery, er
 		WHERE d.status='pending' AND d.next_attempt_at<=now() AND (d.claimed_until IS NULL OR d.claimed_until<now())
 		  AND (d.subscription_id IS NULL OR p.disabled_at IS NULL)
 		  AND (d.destination_id IS NULL OR t.enabled)
-		  AND (d.device_id IS NULL OR (dm.id IS NOT NULL AND dm.fcm_token IS NOT NULL AND dm.fcm_disabled_at IS NULL AND dm.enabled AND dm.revoked_at IS NULL))
+		  AND (d.device_id IS NULL OR dm.id IS NOT NULL)
 		  AND m.deleted_at IS NULL
 		ORDER BY d.created_at LIMIT $1 FOR UPDATE OF d SKIP LOCKED`, limit)
 	if err != nil {
@@ -630,7 +657,8 @@ func (w *Worker) claimDeliveries(ctx context.Context, limit int) ([]delivery, er
 		if err := rows.Scan(&item.ID, &item.MessageID, &item.SubscriptionID, &item.DestinationID, &item.DeviceID,
 			&item.Endpoint, &item.P256DH, &item.Auth,
 			&item.DestinationType, &item.DestinationConfig,
-			&item.Title, &item.Body, &item.Priority, &rawPayload, &item.ChannelSlug, &item.FCMToken); err != nil {
+			&item.Title, &item.Body, &item.Priority, &rawPayload, &item.ChannelSlug,
+			&item.FCMToken, &item.DeviceEnabled, &item.DeviceRevoked); err != nil {
 			return nil, err
 		}
 		if item.MessageID == nil {

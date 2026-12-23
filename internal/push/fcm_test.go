@@ -156,6 +156,21 @@ func TestFCMSenderKeepsServerErrorsRetryable(t *testing.T) {
 	}
 }
 
+// THIRD_PARTY_AUTH_ERROR is a service-account/credential configuration
+// problem, not a dead registration token: the worker must retry without
+// clearing the stored token.
+func TestFCMSenderKeepsConfigErrorsRetryable(t *testing.T) {
+	fake := newFakeFCM(t, http.StatusForbidden,
+		`{"error":{"code":403,"message":"Third-party auth error.","status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.firebase.fcm.v1.FcmError","errorCode":"THIRD_PARTY_AUTH_ERROR"}]}}`)
+	err := fake.sender.Send(context.Background(), "tok", map[string]string{"title": "x"}, "normal")
+	if err == nil {
+		t.Fatal("403 THIRD_PARTY_AUTH_ERROR must be an error")
+	}
+	if err == ErrSubscriptionExpired {
+		t.Fatal("config error must not be classified as dead token (would clear it)")
+	}
+}
+
 func TestFCMSenderWithoutCredentials(t *testing.T) {
 	if _, err := NewFCMSenderFromCredentials("", []byte(`{}`)); err != ErrFCMNotConfigured {
 		t.Fatalf("empty project: err = %v, want ErrFCMNotConfigured", err)
@@ -182,7 +197,8 @@ func TestFCMTokenInvalidClassification(t *testing.T) {
 		{"404 unregistered", 404, `{"error":{"status":"NOT_FOUND","details":[{"errorCode":"UNREGISTERED"}]}}`, true},
 		{"410 gone", 410, `gone`, true},
 		{"sender mismatch", 400, `{"error":{"status":"INVALID_ARGUMENT","details":[{"errorCode":"SENDER_ID_MISMATCH"}]}}`, true},
-		{"third party auth", 403, `{"error":{"status":"PERMISSION_DENIED","details":[{"errorCode":"THIRD_PARTY_AUTH_ERROR"}]}}`, true},
+		{"third party auth is config error not token death", 403, `{"error":{"status":"PERMISSION_DENIED","details":[{"errorCode":"THIRD_PARTY_AUTH_ERROR"}]}}`, false},
+		{"permission denied keeps token", 403, `{"error":{"status":"PERMISSION_DENIED","message":"Service account has no permission."}}`, false},
 		{"invalid token argument", 400, `{"error":{"message":"The registration token is not valid."}}`, true},
 		{"bad argument unrelated", 400, `{"error":{"message":"Invalid data payload supplied."}}`, false},
 		{"project not found", 404, `{"error":{"message":"Project 'x' was not found."}}`, false},

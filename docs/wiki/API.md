@@ -190,8 +190,8 @@ curl -X POST https://pulse.example.com/api/v1/messages \
 - **注销**：`DELETE /devices/{id}/fcm` 清空令牌，投递立即停止；
 - 两条接口都走仪表盘会话认证 + 双提交 CSRF；响应只含 `fcm_enabled`，**不回显令牌**；
 - 服务端配置 `PULSE_FCM_PROJECT_ID` + `PULSE_FCM_CREDENTIALS_FILE` 后，消息按频道作用域扇出到设备（`delivery_attempts.device_id`），由 worker 以标准 OAuth2 服务账号（JWT bearer）调用 FCM v1 投递**数据消息**（Android 客户端负责通知渲染与点击跳转）；
-- 失效处理沿用 worker：`UNREGISTERED` / `SENDER_ID_MISMATCH` / `THIRD_PARTY_AUTH_ERROR` / HTTP 410 / “registration token is not valid” 视为令牌失效——清空 `fcm_token`、置 `fcm_disabled_at`，不重试；其他错误按指数退避重试，累计 10 次后终态 `failed`；
-- **未联调限制**：投递与令牌失效链路由本地 `httptest` 模拟（OAuth2 token 端点 + FCM v1 端点）覆盖，**未与真实 Firebase 项目联调、不发送真实通知**；启用前请先用测试设备验证端到端链路。
+- 失效处理沿用 worker：`UNREGISTERED` / `SENDER_ID_MISMATCH` / HTTP 410 / “registration token is not valid” 视为令牌失效——**按本次投递实际所用令牌比对**后清空 `fcm_token`、置 `fcm_disabled_at`（期间已轮换的新令牌不受影响），不重试；`THIRD_PARTY_AUTH_ERROR` 等配置/凭据错误与 5xx 按指数退避重试、**绝不清令牌**，累计 10 次后终态 `failed`；设备被禁用/撤销或令牌注销后遗留的 pending 投递会在下一轮领取后立即终态，不会永久滞留；
+- **未联调限制**：投递与令牌失效链路由本地 `httptest` 模拟（OAuth2 token 端点 + FCM v1 端点）覆盖，并在临时本地 PostgreSQL 上执行真实迁移与集成测试（注册/轮换/解绑、入队与 worker 领取、Web Push 回归），**未与真实 Firebase 项目联调、不发送真实通知**；启用前请先用测试设备验证端到端链路。
 
 ---
 

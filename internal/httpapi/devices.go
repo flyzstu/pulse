@@ -99,8 +99,7 @@ func registerDevice(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 
 	var x deviceRecord
 	var existingFound bool
-	err = tx.QueryRow(r.Context(), deviceSelect+` WHERE installation_id=$1`, req.InstallationID).Scan(
-		&x.ID, &x.InstallationID, &x.Name, &x.Identifier, &x.Platform, &x.UserAgent, &x.Enabled, &x.MinPriority, &x.LastSeenAt, &x.CreatedAt)
+	x, err = scanDevice(tx.QueryRow(r.Context(), deviceSelect+` WHERE installation_id=$1`, req.InstallationID))
 	if err == nil {
 		existingFound = true
 	} else if !errors.Is(err, pgx.ErrNoRows) {
@@ -197,8 +196,7 @@ func updateDevice(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 	defer func() { _ = tx.Rollback(r.Context()) }()
 
 	var x deviceRecord
-	err = tx.QueryRow(r.Context(), deviceSelect+` WHERE id=$1 AND revoked_at IS NULL FOR UPDATE`, id).Scan(
-		&x.ID, &x.InstallationID, &x.Name, &x.Identifier, &x.Platform, &x.UserAgent, &x.Enabled, &x.MinPriority, &x.LastSeenAt, &x.CreatedAt)
+	x, err = scanDevice(tx.QueryRow(r.Context(), deviceSelect+` WHERE id=$1 AND revoked_at IS NULL FOR UPDATE`, id))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			writeError(w, r, 404, "not_found", "Device not found")

@@ -127,9 +127,9 @@ cd web && npm ci && npm run dev  # 前端（PULSE_API_PROXY 指向后端）
 
 - 配置 `PULSE_FCM_PROJECT_ID` + `PULSE_FCM_CREDENTIALS_FILE` 启用；只配其一启动失败，完全不配置则 FCM 关闭，Web Push / Bark / ntfy / Webhook 行为不变；
 - 消息按频道 `push_enabled`/`push_scope`/`min_priority` 扇出到设备，复用 worker 的指数退避重试与终态处理；
-- 令牌失效（`UNREGISTERED`、`SENDER_ID_MISMATCH`、`THIRD_PARTY_AUTH_ERROR`、HTTP 410、registration token 无效）自动清空 `fcm_token` 并停投，不再重试；
+- 令牌失效（`UNREGISTERED`、`SENDER_ID_MISMATCH`、HTTP 410、registration token 无效）按**本次投递实际所用令牌比对**后清空 `fcm_token` 并停投（期间已轮换的新令牌不受影响），不再重试；`THIRD_PARTY_AUTH_ERROR` 等配置/凭据错误只重试、**绝不清令牌**；设备被禁用/撤销或令牌已注销后遗留的 pending 消息会在下一轮领取后立即终态，不会永久滞留；
 - 注册/轮换 `POST /api/v1/devices`（`fcm_token`），注销 `DELETE /api/v1/devices/{device_id}/fcm`，均为会话 + CSRF 保护；
-- **测试与联调限制**：投递链路由 `httptest` 模拟 OAuth2 token 端点与 FCM v1 端点完成单元测试（`internal/push/fcm_test.go`），**未与真实 Firebase 项目联调、不发送真实通知**，上线前需用测试设备实测。
+- **测试与联调限制**：投递链路由 `httptest` 模拟 OAuth2 token 端点与 FCM v1 端点完成单元测试（`internal/push/fcm_test.go`），并在**临时本地 PostgreSQL** 上跑真实迁移（v13→v14→down→up）与集成测试（`internal/integration/fcm_test.go`：注册/轮换/解绑、入队门控、worker 领取与 fake sender 投递、Web Push 回归、失效/轮换竞态），**未与真实 Firebase 项目联调、不发送真实通知**，上线前需用测试设备实测。
 
 ### 接入 Authelia OIDC
 

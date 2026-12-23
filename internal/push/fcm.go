@@ -140,15 +140,19 @@ func (s *FCMSender) Send(ctx context.Context, token string, data map[string]stri
 	return fmt.Errorf("fcm rejected notification (HTTP %d): %s", resp.StatusCode, strings.TrimSpace(string(payload)))
 }
 
-// fcmTokenInvalid reports whether the FCM response means the registration
-// token is gone for good and must be disabled instead of retried:
-// UNREGISTERED / SENDER_ID_MISMATCH / THIRD_PARTY_AUTH_ERROR, HTTP 410, or an
-// INVALID_ARGUMENT that explicitly names an invalid registration token.
+// fcmTokenInvalid reports whether the FCM response proves the registration
+// token itself is dead and must be unregistered instead of retried:
+// UNREGISTERED / SENDER_ID_MISMATCH (token belongs to another sender), HTTP
+// 410 Gone, or an INVALID_ARGUMENT that explicitly names an invalid
+// registration token. Configuration and credential errors
+// (THIRD_PARTY_AUTH_ERROR, PERMISSION_DENIED, bad payload, 5xx) are NOT
+// token failures: they surface as ordinary errors so the worker retries
+// without touching the stored token.
 func fcmTokenInvalid(status int, body []byte) bool {
 	if status == http.StatusGone {
 		return true
 	}
-	for _, code := range []string{`"UNREGISTERED"`, `"SENDER_ID_MISMATCH"`, `"THIRD_PARTY_AUTH_ERROR"`} {
+	for _, code := range []string{`"UNREGISTERED"`, `"SENDER_ID_MISMATCH"`} {
 		if strings.Contains(string(body), code) {
 			return true
 		}
