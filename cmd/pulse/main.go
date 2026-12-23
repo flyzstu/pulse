@@ -14,6 +14,7 @@ import (
 	"github.com/pulse/pulse-server/internal/app"
 	"github.com/pulse/pulse-server/internal/database"
 	"github.com/pulse/pulse-server/internal/httpapi"
+	"github.com/pulse/pulse-server/internal/push"
 	"github.com/pulse/pulse-server/internal/worker"
 )
 
@@ -63,7 +64,7 @@ func run() error {
 
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           httpapi.NewRouter(cfg.Version, db.Pool, cfg.VAPIDPublicKey, cfg.VAPIDPrivateKey, cfg.VAPIDSubject, cfg.DataEncryptionKey, cfg.AllowedOrigins, logger, oidcConfigs...),
+		Handler:           httpapi.NewRouter(cfg.Version, db.Pool, cfg.VAPIDPublicKey, cfg.VAPIDPrivateKey, cfg.VAPIDSubject, cfg.DataEncryptionKey, cfg.AllowedOrigins, cfg.FCMEnabled(), logger, oidcConfigs...),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		IdleTimeout:       60 * time.Second,
@@ -73,6 +74,14 @@ func run() error {
 	defer cancelService()
 	backgroundWorker := worker.New(db.Pool, logger, cfg.VAPIDPublicKey, cfg.VAPIDPrivateKey, cfg.VAPIDSubject, cfg.DataEncryptionKey)
 	backgroundWorker.SetPublicBaseURL(cfg.PublicBaseURL)
+	if cfg.FCMEnabled() {
+		fcmSender, err := push.NewFCMSenderFromFile(cfg.FCMProjectID, cfg.FCMCredentialsFile)
+		if err != nil {
+			return fmt.Errorf("configure fcm sender: %w", err)
+		}
+		backgroundWorker.SetFCMSender(fcmSender)
+		logger.Info("fcm delivery enabled", "project_id", cfg.FCMProjectID)
+	}
 	workerDone := make(chan struct{})
 	go func() {
 		defer close(workerDone)

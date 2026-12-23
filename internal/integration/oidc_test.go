@@ -49,7 +49,7 @@ func newOIDCServer(t *testing.T, rig *testRig, fake *fakeOIDCClient, allowed str
 	t.Helper()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	server := httptest.NewServer(httpapi.NewRouter(
-		"integration", rig.pool, "", "", "", testEncryptionKey, nil, logger,
+		"integration", rig.pool, "", "", "", testEncryptionKey, nil, false, logger,
 		httpapi.OIDCConfig{
 			Client:        fake,
 			AllowedUser:   allowed,

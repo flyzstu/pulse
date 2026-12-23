@@ -137,3 +137,40 @@ func TestLoadConfigOIDCRejectsIncompleteAndInvalid(t *testing.T) {
 		}
 	})
 }
+
+func TestLoadConfigFCMOptionalAndPairwise(t *testing.T) {
+	t.Setenv("PULSE_DATABASE_URL", "postgres://pulse:secret@localhost:5432/pulse")
+	t.Setenv("PULSE_FCM_PROJECT_ID", "")
+	t.Setenv("PULSE_FCM_CREDENTIALS_FILE", "")
+
+	// No configuration at all: valid, FCM simply disabled.
+	cfg, err := LoadConfig()
+	if err != nil {
+		t.Fatalf("no-fcm config: %v", err)
+	}
+	if cfg.FCMEnabled() {
+		t.Fatal("FCMEnabled() = true without configuration")
+	}
+
+	// Half configuration is a startup error, not a silent fallback.
+	t.Setenv("PULSE_FCM_PROJECT_ID", "demo-project")
+	if _, err := LoadConfig(); err == nil {
+		t.Fatal("project id without credentials file accepted")
+	}
+
+	// Both set (file exists): enabled.
+	t.Setenv("PULSE_FCM_CREDENTIALS_FILE", "config_test.go")
+	cfg, err = LoadConfig()
+	if err != nil {
+		t.Fatalf("full fcm config: %v", err)
+	}
+	if !cfg.FCMEnabled() || cfg.FCMProjectID != "demo-project" {
+		t.Fatalf("FCMEnabled() = %v, project = %q", cfg.FCMEnabled(), cfg.FCMProjectID)
+	}
+
+	// Both set but file missing: startup error.
+	t.Setenv("PULSE_FCM_CREDENTIALS_FILE", "/nonexistent/fcm-credentials.json")
+	if _, err := LoadConfig(); err == nil {
+		t.Fatal("missing credentials file accepted")
+	}
+}

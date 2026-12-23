@@ -110,7 +110,7 @@ func newTestRig(t *testing.T) *testRig {
 	csrfHash := sha256.Sum256([]byte("pulse-csrf:" + sessionToken))
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	server := httptest.NewServer(httpapi.NewRouter("integration", pool, "", "", "", testEncryptionKey, []string{"http://localhost:5173"}, logger))
+	server := httptest.NewServer(httpapi.NewRouter("integration", pool, "", "", "", testEncryptionKey, []string{"http://localhost:5173"}, false, logger))
 	rig := &testRig{
 		t: t, pool: pool, server: server,
 		channelID: channelID, tokenID: tokenID, slug: slug, apiKey: apiKey,

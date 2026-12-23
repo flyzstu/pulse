@@ -62,7 +62,7 @@ type markAllReadRequest struct {
 	Priority string `json:"priority,omitempty"`
 }
 
-func createMessage(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
+func createMessage(db *pgxpool.Pool, fcmEnabled bool, w http.ResponseWriter, r *http.Request) {
 	identity, _ := r.Context().Value(authContextKey{}).(authIdentity)
 	key := r.Header.Get("Idempotency-Key")
 	if len(key) < 8 || len(key) > 128 {
@@ -146,7 +146,7 @@ func createMessage(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to record message event")
 		return
 	}
-	if err := enqueueDeliveryAttempts(r.Context(), tx, identity.ChannelID, createdID, req.Priority); err != nil {
+	if err := enqueueDeliveryAttempts(r.Context(), tx, identity.ChannelID, createdID, req.Priority, fcmEnabled); err != nil {
 		writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to queue deliveries")
 		return
 	}

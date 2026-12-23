@@ -33,3 +33,26 @@ func TestDeviceIdentifierValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateFCMToken(t *testing.T) {
+	valid := "eXaMplE:" + strings.Repeat("A", 140)
+	if err := validateFCMToken(valid); err != nil {
+		t.Errorf("valid token rejected: %v", err)
+	}
+	if err := validateFCMToken("  " + valid + "\t"); err != nil {
+		t.Errorf("whitespace-padded token rejected: %v", err)
+	}
+	invalid := []string{
+		"",
+		"short",
+		strings.Repeat("a", 4097),
+		"bad\ntoken",
+		"null\x00token",
+		"中文token123",
+	}
+	for _, token := range invalid {
+		if err := validateFCMToken(token); err == nil {
+			t.Errorf("invalid token accepted: %q", token)
+		}
+	}
+}

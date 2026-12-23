@@ -784,6 +784,35 @@ paths:
         '204': {description: Device revoked}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/devices/{device_id}/fcm:
+    parameters:
+      - name: device_id
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/UUID'}
+    delete:
+      tags: [Devices]
+      operationId: unregisterDeviceFCM
+      summary: Unregister the device's FCM push token (logout/uninstall)
+      description: Clears the stored registration token; delivery stops. The device row itself is kept.
+      responses:
+        '200':
+          description: FCM token cleared
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/DataResponse'}
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [id, fcm_enabled]
+                        properties:
+                          id: {$ref: '#/components/schemas/UUID'}
+                          fcm_enabled: {type: boolean, enum: [false]}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
   /api/v1/push/vapid-public-key:
     get:
       tags: [Push]
@@ -1318,18 +1347,21 @@ components:
         min_priority: {$ref: '#/components/schemas/Priority'}
     Device:
       type: object
-      required: [id, installation_id, name, identifier, platform, enabled, min_priority, last_seen_at, created_at]
+      required: [id, installation_id, name, identifier, platform, enabled, min_priority, last_seen_at, created_at, fcm_enabled]
       properties:
         id: {$ref: '#/components/schemas/UUID'}
         installation_id: {type: string, maxLength: 128}
         name: {type: string, maxLength: 100}
         identifier: {type: string, pattern: '^[a-z0-9][a-z0-9_-]{0,63}$'}
-        platform: {type: string, enum: [web, ios_pwa, android_pwa, desktop_pwa, unknown]}
+        platform: {type: string, enum: [web, ios_pwa, android_pwa, desktop_pwa, android, ios, unknown]}
         user_agent: {type: [string, 'null'], maxLength: 500}
         enabled: {type: boolean}
         min_priority: {$ref: '#/components/schemas/Priority'}
         last_seen_at: {type: [string, 'null'], format: date-time}
         created_at: {type: string, format: date-time}
+        fcm_enabled:
+          type: boolean
+          description: Whether a usable FCM registration token is stored. The token itself is never echoed back.
     UpdateDeviceRequest:
       type: object
       minProperties: 1
@@ -1345,9 +1377,18 @@ components:
       properties:
         installation_id: {type: string, minLength: 8, maxLength: 128}
         name: {type: string, minLength: 1, maxLength: 100}
-        platform: {type: string, enum: [web, ios_pwa, android_pwa, desktop_pwa, unknown]}
+        platform: {type: string, enum: [web, ios_pwa, android_pwa, desktop_pwa, android, ios, unknown]}
         user_agent: {type: string, maxLength: 500}
         identifier: {type: string, pattern: '^[a-z0-9][a-z0-9_-]{0,63}$'}
+        fcm_token:
+          type: string
+          minLength: 10
+          maxLength: 4096
+          pattern: '^[\x20-\x7e]+$'
+          description: >
+            FCM registration token to register. Re-posting the same
+            installation_id with a new token rotates it and re-arms delivery.
+            Session + CSRF protected; omit for non-FCM devices.
     PushSubscription:
       type: object
       required: [id, device_id, endpoint, created_at]

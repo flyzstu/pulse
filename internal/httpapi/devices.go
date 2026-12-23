@@ -27,6 +27,9 @@ type deviceRecord struct {
 	MinPriority    string     `json:"min_priority"`
 	LastSeenAt     *time.Time `json:"last_seen_at"`
 	CreatedAt      time.Time  `json:"created_at"`
+	// FCMEnabled reports whether a usable FCM registration token is stored.
+	// The token itself is never echoed back.
+	FCMEnabled bool `json:"fcm_enabled"`
 }
 
 type updateDeviceRequest struct {
@@ -35,11 +38,11 @@ type updateDeviceRequest struct {
 	MinPriority *string `json:"min_priority,omitempty"`
 }
 
-const deviceSelect = `SELECT id, installation_id, name, identifier, platform, user_agent, enabled, min_priority, last_seen_at, created_at FROM devices`
+const deviceSelect = `SELECT id, installation_id, name, identifier, platform, user_agent, enabled, min_priority, last_seen_at, created_at, (fcm_token IS NOT NULL) AS fcm_enabled FROM devices`
 
 func scanDevice(row pgx.Row) (deviceRecord, error) {
 	var x deviceRecord
-	err := row.Scan(&x.ID, &x.InstallationID, &x.Name, &x.Identifier, &x.Platform, &x.UserAgent, &x.Enabled, &x.MinPriority, &x.LastSeenAt, &x.CreatedAt)
+	err := row.Scan(&x.ID, &x.InstallationID, &x.Name, &x.Identifier, &x.Platform, &x.UserAgent, &x.Enabled, &x.MinPriority, &x.LastSeenAt, &x.CreatedAt, &x.FCMEnabled)
 	return x, err
 }
 
@@ -70,10 +73,21 @@ func registerDevice(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 		Platform       string  `json:"platform"`
 		UserAgent      *string `json:"user_agent,omitempty"`
 		Identifier     *string `json:"identifier,omitempty"`
+		// FCMToken registers or rotates the FCM registration token for this
+		// installation. Omitted on plain (web) registrations.
+		FCMToken *string `json:"fcm_token,omitempty"`
 	}
-	if decodeJSON(r, &req) != nil || len(req.InstallationID) < 8 || len(req.InstallationID) > 128 || !contains([]string{"web", "ios_pwa", "android_pwa", "desktop_pwa", "unknown"}, req.Platform) {
+	if decodeJSON(r, &req) != nil || len(req.InstallationID) < 8 || len(req.InstallationID) > 128 || !contains([]string{"web", "ios_pwa", "android_pwa", "desktop_pwa", "unknown", "android", "ios"}, req.Platform) {
 		writeError(w, r, 422, "validation_failed", "Invalid device fields")
 		return
+	}
+	if req.FCMToken != nil {
+		if err := validateFCMToken(*req.FCMToken); err != nil {
+			writeError(w, r, 422, "validation_failed", err.Error())
+			return
+		}
+		trimmed := strings.TrimSpace(*req.FCMToken)
+		req.FCMToken = &trimmed
 	}
 
 	tx, err := db.Begin(r.Context())
@@ -128,6 +142,19 @@ func registerDevice(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		created = true
+	}
+
+	// Register or rotate the FCM token. The same installation_id posting a new
+	// token is a rotation: it replaces the stored token and re-arms delivery
+	// (clears any server-side fcm_disabled_at from an earlier expiry).
+	if req.FCMToken != nil {
+		if _, err := tx.Exec(r.Context(),
+			`UPDATE devices SET fcm_token=$1,fcm_token_updated_at=now(),fcm_disabled_at=NULL,updated_at=now() WHERE id=$2`,
+			*req.FCMToken, x.ID); err != nil {
+			writeError(w, r, 500, "internal_error", "Unable to store FCM token")
+			return
+		}
+		x.FCMEnabled = true
 	}
 
 	if err := insertManagementEvent(r, tx, "device.updated", "device", x.ID, map[string]any{"id": x.ID, "enabled": x.Enabled, "platform": x.Platform, "identifier": x.Identifier}); err != nil {
@@ -331,4 +358,53 @@ func testDevice(db *pgxpool.Pool, vapidPublicKey, vapidPrivateKey, vapidSubject,
 		return
 	}
 	writeJSON(w, 200, map[string]any{"data": map[string]any{"success": true, "message": "测试通知已成功发送"}})
+}
+
+// validateFCMToken checks an FCM registration token before it is stored.
+// Tokens are long opaque ASCII strings; reject empty, oversized or control
+// byte payloads so nothing unexpected reaches the FCM API.
+func validateFCMToken(token string) error {
+	trimmed := strings.TrimSpace(token)
+	if len(trimmed) < 10 || len(trimmed) > 4096 {
+		return errors.New("fcm_token must be 10 to 4096 characters")
+	}
+	for _, r := range trimmed {
+		if r < 0x20 || r > 0x7e {
+			return errors.New("fcm_token must be printable ASCII")
+		}
+	}
+	return nil
+}
+
+// unregisterDeviceFCM clears the stored FCM registration token (logout /
+// uninstall). The device row itself stays; delivery simply stops.
+func unregisterDeviceFCM(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
+	id, ok := pathUUID(w, r, "device_id")
+	if !ok {
+		return
+	}
+	tx, err := db.Begin(r.Context())
+	if err != nil {
+		writeError(w, r, 500, "internal_error", "Unable to unregister FCM token")
+		return
+	}
+	defer func() { _ = tx.Rollback(r.Context()) }()
+	tag, err := tx.Exec(r.Context(), `UPDATE devices SET fcm_token=NULL,fcm_disabled_at=NULL,updated_at=now() WHERE id=$1 AND revoked_at IS NULL`, id)
+	if err != nil {
+		writeError(w, r, 500, "internal_error", "Unable to unregister FCM token")
+		return
+	}
+	if tag.RowsAffected() == 0 {
+		writeError(w, r, 404, "not_found", "Device not found")
+		return
+	}
+	if err := insertManagementEvent(r, tx, "device.updated", "device", id, map[string]any{"id": id, "fcm_enabled": false}); err != nil {
+		writeError(w, r, 500, "internal_error", "Unable to record device event")
+		return
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		writeError(w, r, 500, "internal_error", "Unable to unregister FCM token")
+		return
+	}
+	writeJSON(w, 200, map[string]any{"data": map[string]any{"id": id, "fcm_enabled": false}})
 }

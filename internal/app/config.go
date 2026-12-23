@@ -24,6 +24,12 @@ type Config struct {
 	PublicBaseURL     string
 	ShutdownDelay     time.Duration
 
+	// Optional FCM (HTTP v1) push. Both must be set together; when unset the
+	// FCM channel stays disabled and every existing delivery channel is
+	// unaffected.
+	FCMProjectID       string
+	FCMCredentialsFile string
+
 	OIDCIssuer                string
 	OIDCClientID              string
 	OIDCClientSecret          string
@@ -35,6 +41,12 @@ type Config struct {
 }
 
 func (c Config) OIDCEnabled() bool { return c.OIDCIssuer != "" }
+
+// FCMEnabled reports whether FCM delivery has been configured. Missing
+// configuration is a valid state: the worker simply skips FCM fan-out.
+func (c Config) FCMEnabled() bool {
+	return c.FCMProjectID != "" && c.FCMCredentialsFile != ""
+}
 
 func LoadConfig() (Config, error) {
 	cfg := Config{
@@ -50,6 +62,9 @@ func LoadConfig() (Config, error) {
 		VAPIDPrivateKey:   os.Getenv("PULSE_VAPID_PRIVATE_KEY"),
 		VAPIDSubject:      envOr("PULSE_VAPID_SUBJECT", "mailto:admin@example.com"),
 		PublicBaseURL:     strings.TrimRight(strings.TrimSpace(os.Getenv("PULSE_PUBLIC_BASE_URL")), "/"),
+
+		FCMProjectID:       strings.TrimSpace(os.Getenv("PULSE_FCM_PROJECT_ID")),
+		FCMCredentialsFile: strings.TrimSpace(os.Getenv("PULSE_FCM_CREDENTIALS_FILE")),
 
 		OIDCIssuer:                strings.TrimRight(os.Getenv("PULSE_OIDC_ISSUER"), "/"),
 		OIDCClientID:              os.Getenv("PULSE_OIDC_CLIENT_ID"),
@@ -70,6 +85,15 @@ func LoadConfig() (Config, error) {
 		return Config{}, fmt.Errorf("PULSE_SESSION_TTL_HOURS must be between 1 and 8760")
 	}
 	cfg.SessionTTL = time.Duration(sessionTTLHours) * time.Hour
+
+	if (cfg.FCMProjectID == "") != (cfg.FCMCredentialsFile == "") {
+		return Config{}, fmt.Errorf("PULSE_FCM_PROJECT_ID and PULSE_FCM_CREDENTIALS_FILE must be set together")
+	}
+	if cfg.FCMCredentialsFile != "" {
+		if _, err := os.Stat(cfg.FCMCredentialsFile); err != nil {
+			return Config{}, fmt.Errorf("PULSE_FCM_CREDENTIALS_FILE: %w", err)
+		}
+	}
 
 	if cfg.OIDCIssuer != "" {
 		if cfg.OIDCClientID == "" || cfg.OIDCClientSecret == "" || cfg.OIDCRedirectURL == "" {

@@ -32,9 +32,12 @@ func generateFriendlyDeviceName(platform string) (name string, identifier string
 	case "ios_pwa":
 		prefix = "iphone"
 		platformLabel = "iPhone"
-	case "android_pwa":
+	case "android_pwa", "android":
 		prefix = "android"
 		platformLabel = "Android"
+	case "ios":
+		prefix = "iphone"
+		platformLabel = "iPhone"
 	case "desktop_pwa":
 		prefix = "desktop"
 		platformLabel = "Desktop"

@@ -162,14 +162,15 @@ curl -X POST https://pulse.example.com/api/v1/messages \
 
 ## 四、设备与 Web Push
 
-设备只负责浏览器推送订阅，不再承载 Bark/ntfy/Webhook 配置。
+设备本体承载浏览器推送订阅与（可选的）FCM 注册令牌，不承载 Bark/ntfy/Webhook 配置。
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/devices` | 设备列表（含 `min_priority`） |
-| POST | `/devices/register` | 按 `installation_id` 幂等注册 |
+| GET | `/devices` | 设备列表（含 `min_priority`、`fcm_enabled`；不回显令牌） |
+| POST | `/devices/register`、`POST /devices` | 按 `installation_id` 幂等注册；可携带 `fcm_token` 注册或轮换 FCM 令牌 |
 | PATCH | `/devices/{id}` | `name` / `identifier` / `min_priority` |
 | DELETE | `/devices/{id}` | 撤销并禁用其推送订阅 |
+| DELETE | `/devices/{id}/fcm` | 清除 FCM 注册令牌（退出登录/卸载时调用），设备保留 |
 | POST | `/devices/{id}/test` | 仅测试 Web Push |
 | GET | `/push/vapid-public-key` | 前端订阅所需的 VAPID 公钥 |
 | POST | `/push/subscriptions` | 注册浏览器订阅 |
@@ -180,6 +181,17 @@ curl -X POST https://pulse.example.com/api/v1/messages \
 - `all`：所有启用且未撤销的设备；
 - `selected`：仅 `channel_push_devices` 中的设备；
 - 设备级 `min_priority` 是全局阈值，低于阈值的消息不推送。
+
+### FCM 推送（可选，HTTP v1）
+
+设备注册接口可携带 `fcm_token`（10–4096 可打印 ASCII）：
+
+- **注册/轮换**：同一 `installation_id` 再次上报 `fcm_token` 即轮换——替换旧令牌并清除 `fcm_disabled_at` 恢复投递；
+- **注销**：`DELETE /devices/{id}/fcm` 清空令牌，投递立即停止；
+- 两条接口都走仪表盘会话认证 + 双提交 CSRF；响应只含 `fcm_enabled`，**不回显令牌**；
+- 服务端配置 `PULSE_FCM_PROJECT_ID` + `PULSE_FCM_CREDENTIALS_FILE` 后，消息按频道作用域扇出到设备（`delivery_attempts.device_id`），由 worker 以标准 OAuth2 服务账号（JWT bearer）调用 FCM v1 投递**数据消息**（Android 客户端负责通知渲染与点击跳转）；
+- 失效处理沿用 worker：`UNREGISTERED` / `SENDER_ID_MISMATCH` / `THIRD_PARTY_AUTH_ERROR` / HTTP 410 / “registration token is not valid” 视为令牌失效——清空 `fcm_token`、置 `fcm_disabled_at`，不重试；其他错误按指数退避重试，累计 10 次后终态 `failed`；
+- **未联调限制**：投递与令牌失效链路由本地 `httptest` 模拟（OAuth2 token 端点 + FCM v1 端点）覆盖，**未与真实 Firebase 项目联调、不发送真实通知**；启用前请先用测试设备验证端到端链路。
 
 ---
 

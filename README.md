@@ -113,11 +113,23 @@ cd web && npm ci && npm run dev  # 前端（PULSE_API_PROXY 指向后端）
 | `PULSE_VAPID_PUBLIC_KEY` | 推送必填 | — | Web Push VAPID 公钥 |
 | `PULSE_VAPID_PRIVATE_KEY` | 推送必填 | — | Web Push VAPID 私钥（严禁外泄） |
 | `PULSE_VAPID_SUBJECT` | 否 | `mailto:admin@example.com` | VAPID 联系人 Subject |
+| `PULSE_FCM_PROJECT_ID` | 否 | — | 可选 FCM 投递：FCM/Google Cloud 项目 ID；与 `PULSE_FCM_CREDENTIALS_FILE` 必须成对设置 |
+| `PULSE_FCM_CREDENTIALS_FILE` | 否 | — | 可选 FCM 投递：服务账号 JSON 密钥文件路径（标准 OAuth2 JWT 流，建议收紧文件权限）；完全不配置时 FCM 通道关闭，现有推送通道不受影响 |
 | `PULSE_SHUTDOWN_TIMEOUT_SECONDS` | 否 | `10` | 优雅停机超时时间 (1–300 秒) |
 
 ---
 
 ---
+
+### 可选 FCM 推送（HTTP v1）
+
+服务端可向注册了 `fcm_token` 的设备投递消息（FCM HTTP v1，标准 OAuth2 服务账号 JWT 流，不依赖 Firebase Admin SDK）：
+
+- 配置 `PULSE_FCM_PROJECT_ID` + `PULSE_FCM_CREDENTIALS_FILE` 启用；只配其一启动失败，完全不配置则 FCM 关闭，Web Push / Bark / ntfy / Webhook 行为不变；
+- 消息按频道 `push_enabled`/`push_scope`/`min_priority` 扇出到设备，复用 worker 的指数退避重试与终态处理；
+- 令牌失效（`UNREGISTERED`、`SENDER_ID_MISMATCH`、`THIRD_PARTY_AUTH_ERROR`、HTTP 410、registration token 无效）自动清空 `fcm_token` 并停投，不再重试；
+- 注册/轮换 `POST /api/v1/devices`（`fcm_token`），注销 `DELETE /api/v1/devices/{device_id}/fcm`，均为会话 + CSRF 保护；
+- **测试与联调限制**：投递链路由 `httptest` 模拟 OAuth2 token 端点与 FCM v1 端点完成单元测试（`internal/push/fcm_test.go`），**未与真实 Firebase 项目联调、不发送真实通知**，上线前需用测试设备实测。
 
 ### 接入 Authelia OIDC
 

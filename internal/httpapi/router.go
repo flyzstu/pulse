@@ -16,7 +16,7 @@ type Pinger interface {
 	Ping(context.Context) error
 }
 
-func NewRouter(version string, db *pgxpool.Pool, vapidPublicKey, vapidPrivateKey, vapidSubject, dataEncryptionKey string, allowedOrigins []string, logger *slog.Logger, oidcConfigs ...OIDCConfig) http.Handler {
+func NewRouter(version string, db *pgxpool.Pool, vapidPublicKey, vapidPrivateKey, vapidSubject, dataEncryptionKey string, allowedOrigins []string, fcmEnabled bool, logger *slog.Logger, oidcConfigs ...OIDCConfig) http.Handler {
 	registry := prometheus.NewRegistry()
 	metrics := newRequestMetrics(registry)
 
@@ -42,7 +42,7 @@ func NewRouter(version string, db *pgxpool.Pool, vapidPublicKey, vapidPrivateKey
 
 	router.Route("/api/v1", func(api chi.Router) {
 		api.Post("/messages", channelAuth(db, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			createMessage(db, w, r)
+			createMessage(db, fcmEnabled, w, r)
 		})).ServeHTTP)
 		api.Get("/ws", func(w http.ResponseWriter, r *http.Request) { websocketEndpoint(db, allowedOrigins, w, r) })
 		// Replies accept EITHER a channel Bearer token (agent) or the browser

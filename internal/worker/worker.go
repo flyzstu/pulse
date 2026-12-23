@@ -27,6 +27,12 @@ const (
 	defaultCleanupEvery = 15 * time.Minute
 )
 
+// FCMSender delivers one data message to a device registration token. The
+// concrete *push.FCMSender implements it; tests inject fakes.
+type FCMSender interface {
+	Send(ctx context.Context, token string, data map[string]string, priority string) error
+}
+
 type Worker struct {
 	db                *pgxpool.Pool
 	logger            *slog.Logger
@@ -38,6 +44,7 @@ type Worker struct {
 	publicBaseURL     string
 	dataEncryptionKey string
 	pushSender        func(ctx context.Context, endpoint, p256dh, auth, payload, subject, publicKey, privateKey string) error
+	fcm               FCMSender
 }
 
 type delivery struct {
@@ -45,6 +52,8 @@ type delivery struct {
 	MessageID         *uuid.UUID
 	SubscriptionID    *uuid.UUID
 	DestinationID     *uuid.UUID
+	DeviceID          *uuid.UUID
+	FCMToken          string
 	Endpoint          string
 	P256DH            string
 	Auth              string
@@ -346,6 +355,12 @@ func (w *Worker) SetPushSender(fn func(ctx context.Context, endpoint, p256dh, au
 	w.pushSender = fn
 }
 
+// SetFCMSender enables FCM delivery. Leaving it unset keeps FCM disabled and
+// every existing delivery channel unaffected.
+func (w *Worker) SetFCMSender(sender FCMSender) {
+	w.fcm = sender
+}
+
 func (w *Worker) SetPublicBaseURL(baseURL string) {
 	w.publicBaseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
 }
@@ -421,6 +436,20 @@ func (w *Worker) processDeliveries(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
+// resolveClickURL returns the payload's click_url, falling back to the
+// canonical in-app inbox link for the message.
+func (w *Worker) resolveClickURL(item delivery) string {
+	clickURL := extractClickURL(item.MessagePayload)
+	if clickURL == "" && item.MessageID != nil {
+		base := w.publicBaseURL
+		if base == "" {
+			base = "https://pulse.fly97.fun:8443"
+		}
+		clickURL = base + "/inbox/" + item.MessageID.String()
+	}
+	return clickURL
+}
+
 func (w *Worker) deliverOne(ctx context.Context, item delivery) error {
 	var resultErr error
 	status := 0
@@ -453,15 +482,27 @@ func (w *Worker) deliverOne(ctx context.Context, item delivery) error {
 		if resultErr == nil {
 			status = 201
 		}
-	case item.DestinationID != nil:
-		clickURL := extractClickURL(item.MessagePayload)
-		if clickURL == "" && item.MessageID != nil {
-			base := w.publicBaseURL
-			if base == "" {
-				base = "https://pulse.fly97.fun:8443"
-			}
-			clickURL = base + "/inbox/" + item.MessageID.String()
+	case item.DeviceID != nil:
+		if w.fcm == nil {
+			resultErr = push.ErrFCMNotConfigured
+			break
 		}
+		data, dataErr := push.FCMDataFromPayload(item.Payload)
+		if dataErr != nil {
+			resultErr = fmt.Errorf("decode push payload: %w", dataErr)
+			break
+		}
+		if _, ok := data["click_url"]; !ok {
+			if clickURL := w.resolveClickURL(item); clickURL != "" {
+				data["click_url"] = clickURL
+			}
+		}
+		resultErr = w.fcm.Send(ctx, item.FCMToken, data, item.Priority)
+		if resultErr == nil {
+			status = 200
+		}
+	case item.DestinationID != nil:
+		clickURL := w.resolveClickURL(item)
 		decryptedConfig, decryptErr := func() ([]byte, error) {
 			var cfgMap map[string]any
 			if err := json.Unmarshal(item.DestinationConfig, &cfgMap); err != nil {
@@ -500,6 +541,10 @@ func (w *Worker) deliverOne(ctx context.Context, item delivery) error {
 	if errors.Is(resultErr, push.ErrSubscriptionExpired) || strings.Contains(resultErr.Error(), "subscription expired") {
 		return w.recordDeliveryState(ctx, item, "expired", resultErr, nil, nil)
 	}
+	if errors.Is(resultErr, push.ErrFCMNotConfigured) {
+		// Terminal by design: retrying cannot succeed without credentials.
+		return w.recordDeliveryState(ctx, item, "failed", resultErr, nil, nil)
+	}
 	var attempts int
 	if err := w.db.QueryRow(ctx, `SELECT attempt_number FROM delivery_attempts WHERE id=$1`, item.ID).Scan(&attempts); err != nil {
 		return err
@@ -529,6 +574,11 @@ func (w *Worker) recordDeliveryState(ctx context.Context, item delivery, state s
 		if err == nil && item.SubscriptionID != nil {
 			_, err = tx.Exec(ctx, `UPDATE push_subscriptions SET disabled_at=now(),updated_at=now() WHERE id=$1`, *item.SubscriptionID)
 		}
+		if err == nil && item.DeviceID != nil {
+			// FCM token is gone for good (UNREGISTERED/invalid): disable it
+			// instead of retrying, mirroring the subscription expiry path.
+			_, err = tx.Exec(ctx, `UPDATE devices SET fcm_token=NULL,fcm_disabled_at=now(),updated_at=now() WHERE id=$1 AND fcm_token IS NOT NULL`, *item.DeviceID)
+		}
 	case "failed":
 		_, err = tx.Exec(ctx, `UPDATE delivery_attempts SET status='failed',attempt_number=attempt_number+1,error=$2,completed_at=now(),claimed_until=NULL WHERE id=$1`, item.ID, errorText)
 	default:
@@ -553,18 +603,20 @@ func (w *Worker) claimDeliveries(ctx context.Context, limit int) ([]delivery, er
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	rows, err := tx.Query(ctx, `SELECT d.id, d.message_id, d.subscription_id, d.destination_id,
+	rows, err := tx.Query(ctx, `SELECT d.id, d.message_id, d.subscription_id, d.destination_id, d.device_id,
 		COALESCE(p.endpoint, ''), COALESCE(p.p256dh, ''), COALESCE(p.auth, ''),
 		COALESCE(t.type, ''), COALESCE(t.config, '{}'::jsonb),
-		m.title, m.body, m.priority, m.payload, c.slug
+		m.title, m.body, m.priority, m.payload, c.slug, COALESCE(dm.fcm_token, '')
 		FROM delivery_attempts d
 		JOIN messages m ON m.id=d.message_id
 		JOIN channels c ON c.id=m.channel_id
 		LEFT JOIN push_subscriptions p ON p.id=d.subscription_id
 		LEFT JOIN channel_destinations t ON t.id=d.destination_id
+		LEFT JOIN devices dm ON dm.id=d.device_id
 		WHERE d.status='pending' AND d.next_attempt_at<=now() AND (d.claimed_until IS NULL OR d.claimed_until<now())
 		  AND (d.subscription_id IS NULL OR p.disabled_at IS NULL)
 		  AND (d.destination_id IS NULL OR t.enabled)
+		  AND (d.device_id IS NULL OR (dm.id IS NOT NULL AND dm.fcm_token IS NOT NULL AND dm.fcm_disabled_at IS NULL AND dm.enabled AND dm.revoked_at IS NULL))
 		  AND m.deleted_at IS NULL
 		ORDER BY d.created_at LIMIT $1 FOR UPDATE OF d SKIP LOCKED`, limit)
 	if err != nil {
@@ -575,10 +627,10 @@ func (w *Worker) claimDeliveries(ctx context.Context, limit int) ([]delivery, er
 	for rows.Next() {
 		var item delivery
 		var rawPayload []byte
-		if err := rows.Scan(&item.ID, &item.MessageID, &item.SubscriptionID, &item.DestinationID,
+		if err := rows.Scan(&item.ID, &item.MessageID, &item.SubscriptionID, &item.DestinationID, &item.DeviceID,
 			&item.Endpoint, &item.P256DH, &item.Auth,
 			&item.DestinationType, &item.DestinationConfig,
-			&item.Title, &item.Body, &item.Priority, &rawPayload, &item.ChannelSlug); err != nil {
+			&item.Title, &item.Body, &item.Priority, &rawPayload, &item.ChannelSlug, &item.FCMToken); err != nil {
 			return nil, err
 		}
 		if item.MessageID == nil {
@@ -587,7 +639,7 @@ func (w *Worker) claimDeliveries(ctx context.Context, limit int) ([]delivery, er
 		if len(rawPayload) > 0 {
 			_ = json.Unmarshal(rawPayload, &item.MessagePayload)
 		}
-		if item.SubscriptionID != nil {
+		if item.SubscriptionID != nil || item.DeviceID != nil {
 			payload, err := marshalPushPayload(pushMessage{
 				ID:       *item.MessageID,
 				Title:    item.Title,

@@ -131,7 +131,7 @@ func eventTestServer(t *testing.T, pool *pgxpool.Pool) (*httptest.Server, string
 		t.Fatal(err)
 	}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	return httptest.NewServer(httpapi.NewRouter("integration", pool, "", "", "", "test-encryption-key-that-is-long-enough", nil, logger)), token
+	return httptest.NewServer(httpapi.NewRouter("integration", pool, "", "", "", "test-encryption-key-that-is-long-enough", nil, false, logger)), token
 }
 
 func eventGET(t *testing.T, base, session, path string) (int, map[string]any) {

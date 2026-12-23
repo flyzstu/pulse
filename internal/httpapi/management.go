@@ -76,6 +76,7 @@ func registerManagementRoutes(r chi.Router, db *pgxpool.Pool, vapidPublicKey, va
 	r.Post("/devices", func(w http.ResponseWriter, r *http.Request) { registerDevice(db, w, r) })
 	r.Patch("/devices/{device_id}", func(w http.ResponseWriter, r *http.Request) { updateDevice(db, w, r) })
 	r.Delete("/devices/{device_id}", func(w http.ResponseWriter, r *http.Request) { revokeDevice(db, w, r) })
+	r.Delete("/devices/{device_id}/fcm", func(w http.ResponseWriter, r *http.Request) { unregisterDeviceFCM(db, w, r) })
 	r.Post("/devices/{device_id}/test", func(w http.ResponseWriter, r *http.Request) {
 		testDevice(db, vapidPublicKey, vapidPrivateKey, vapidSubject, dataEncryptionKey, w, r)
 	})

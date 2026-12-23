@@ -54,7 +54,7 @@ func TestWebSocketResumeDrainsPagesAndTicketIsSingleUse(t *testing.T) {
 	if _, err := pool.Exec(context.Background(), `INSERT INTO ws_tickets(token_hash,expires_at) VALUES($1,now()+interval '1 minute')`, ticketHash[:]); err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewServer(httpapi.NewRouter("integration", pool, "", "", "", "test-encryption-key-that-is-long-enough", nil, slog.New(slog.NewTextHandler(io.Discard, nil))))
+	server := httptest.NewServer(httpapi.NewRouter("integration", pool, "", "", "", "test-encryption-key-that-is-long-enough", nil, false, slog.New(slog.NewTextHandler(io.Discard, nil))))
 	defer server.Close()
 	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/api/v1/ws?ticket=" + ticket
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)

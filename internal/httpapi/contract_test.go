@@ -25,7 +25,7 @@ func TestOpenAPIContractParses(t *testing.T) {
 	if !ok {
 		t.Fatal("OpenAPI paths missing")
 	}
-	for _, path := range []string{"/healthz", "/readyz", "/api/v1/session", "/api/v1/messages", "/api/v1/channels", "/api/v1/channels/{channel_id}/tokens", "/api/v1/channels/{channel_id}/destinations", "/api/v1/devices", "/api/v1/push/subscriptions", "/api/v1/events", "/api/v1/ws-ticket", "/api/v1/ws", "/api/v1/settings"} {
+	for _, path := range []string{"/healthz", "/readyz", "/api/v1/session", "/api/v1/messages", "/api/v1/channels", "/api/v1/channels/{channel_id}/tokens", "/api/v1/channels/{channel_id}/destinations", "/api/v1/devices", "/api/v1/devices/{device_id}/fcm", "/api/v1/push/subscriptions", "/api/v1/events", "/api/v1/ws-ticket", "/api/v1/ws", "/api/v1/settings"} {
 		if _, exists := paths[path]; !exists {
 			t.Errorf("contract path %s missing", path)
 		}
