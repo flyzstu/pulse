@@ -15,7 +15,7 @@ export default defineConfig({
       srcDir: "src/workers",
       filename: "sw.ts",
       registerType: "autoUpdate",
-      includeAssets: ["favicon.svg", "apple-touch-icon.png"],
+      includeAssets: ["favicon.svg", "apple-touch-icon.png", "icons/badge-96.png"],
       manifest: {
         name: "Pulse — Personal Notification Hub",
         short_name: "Pulse",

@@ -258,7 +258,7 @@ self.addEventListener("push", (event: PushEvent) => {
         tag: messageId ?? "pulse",
         data: { message_id: messageId, click_url: payload.click_url },
         icon: "/icons/icon-192.png",
-        badge: "/icons/icon-192.png",
+        badge: "/icons/badge-96.png",
       });
     })(),
   );
