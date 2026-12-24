@@ -23,10 +23,13 @@ import (
 )
 
 const (
-	oidcStateCookie = "pulse_oidc_state"
-	sessionCookie   = "pulse_session"
-	csrfCookie      = "pulse_csrf"
-	authLoginPath   = "/api/v1/auth/login"
+	oidcStateCookie     = "pulse_oidc_state"
+	sessionCookie       = "pulse_session"
+	csrfCookie          = "pulse_csrf"
+	authLoginPath       = "/api/v1/auth/login"
+	mobileHandoffParam  = "handoff"
+	mobileHandoffScheme = "pulse://auth/callback"
+	handoffTTL          = 2 * time.Minute
 )
 
 // OIDCIdentity is the subset of the ID token / UserInfo Pulse uses.
@@ -61,6 +64,9 @@ type oidcState struct {
 	Nonce    string `json:"nonce"`
 	Verifier string `json:"verifier"`
 	Redirect string `json:"redirect"`
+	// Handoff marks a mobile login: the callback does not set browser cookies and
+	// instead redirects a one-time code to the app's custom scheme.
+	Handoff bool `json:"handoff,omitempty"`
 }
 
 // RemoteOIDC is the production OIDCClient backed by go-oidc + oauth2.
@@ -182,6 +188,7 @@ func registerOIDCRoutes(api chi.Router, db *pgxpool.Pool, cfg OIDCConfig, logger
 	api.Get("/auth/info", authInfoHandler(true))
 	api.Get("/auth/login", oidcLoginHandler(cfg, logger))
 	api.Get("/auth/callback", oidcCallbackHandler(db, cfg, logger))
+	api.Post("/auth/handoff", oidcHandoffHandler(db, cfg, logger))
 	api.Get("/auth/logout", oidcLogoutHandler(db, cfg, logger))
 }
 
@@ -189,12 +196,12 @@ func authInfoHandler(oidcEnabled bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if oidcEnabled {
 			writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{
-				"mode": "oidc", "login_url": authLoginPath,
+				"mode": "oidc", "login_url": authLoginPath, "handoff": true,
 			}})
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{
-			"mode": "token", "login_url": "",
+			"mode": "token", "login_url": "", "handoff": false,
 		}})
 	}
 }
@@ -217,10 +224,19 @@ func oidcLoginHandler(cfg OIDCConfig, logger *slog.Logger) http.HandlerFunc {
 			return
 		}
 		challenge := base64.RawURLEncoding.EncodeToString(sha256Bytes([]byte(verifier)))
-		payload, err := json.Marshal(oidcState{
-			State: state, Nonce: nonce, Verifier: verifier,
-			Redirect: safeRedirect(r.URL.Query().Get("redirect")),
-		})
+		handoff := r.URL.Query().Get(mobileHandoffParam) == "android"
+		var payload []byte
+		if handoff {
+			// The app reads a one-time code from the custom-scheme redirect, not a path.
+			payload, err = json.Marshal(oidcState{
+				State: state, Nonce: nonce, Verifier: verifier, Handoff: true,
+			})
+		} else {
+			payload, err = json.Marshal(oidcState{
+				State: state, Nonce: nonce, Verifier: verifier,
+				Redirect: safeRedirect(r.URL.Query().Get("redirect")),
+			})
+		}
 		if err != nil {
 			writeError(w, r, 500, "internal_error", "Unable to start login")
 			return
@@ -237,6 +253,66 @@ func oidcLoginHandler(cfg OIDCConfig, logger *slog.Logger) http.HandlerFunc {
 		})
 		w.Header().Set("Cache-Control", "no-store")
 		http.Redirect(w, r, cfg.Client.AuthCodeURL(state, nonce, challenge), http.StatusFound)
+	}
+}
+
+// oidcHandoffHandler exchanges a mobile one-time handoff code for the session
+// token created during the browser OIDC callback. Codes are single-use and
+// expire after handoffTTL.
+func oidcHandoffHandler(db *pgxpool.Pool, cfg OIDCConfig, logger *slog.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Code string `json:"code"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+			writeError(w, r, 400, "invalid_request", "Invalid request body")
+			return
+		}
+		code := strings.TrimSpace(req.Code)
+		if code == "" {
+			writeError(w, r, 400, "invalid_request", "Missing code")
+			return
+		}
+		codeHash := sha256.Sum256([]byte(code))
+		var encrypted []byte
+		var expiresAt time.Time
+		var consumedAt *time.Time
+		err := db.QueryRow(r.Context(),
+			`SELECT token_encrypted, expires_at, consumed_at FROM auth_handoffs WHERE code_hash=$1`,
+			codeHash[:]).Scan(&encrypted, &expiresAt, &consumedAt)
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, r, 401, "invalid_code", "Invalid or expired code")
+			return
+		}
+		if err != nil {
+			logger.ErrorContext(r.Context(), "auth handoff lookup failed", "error", err.Error())
+			writeError(w, r, 500, "internal_error", "Unable to complete login")
+			return
+		}
+		if consumedAt != nil || time.Now().After(expiresAt) {
+			writeError(w, r, 401, "invalid_code", "Invalid or expired code")
+			return
+		}
+		tag, err := db.Exec(r.Context(),
+			`UPDATE auth_handoffs SET consumed_at = now() WHERE code_hash=$1 AND consumed_at IS NULL`,
+			codeHash[:])
+		if err != nil {
+			logger.ErrorContext(r.Context(), "auth handoff consume failed", "error", err.Error())
+			writeError(w, r, 500, "internal_error", "Unable to complete login")
+			return
+		}
+		if tag.RowsAffected() != 1 {
+			writeError(w, r, 401, "invalid_code", "Invalid or expired code")
+			return
+		}
+		token, err := security.Decrypt(cfg.DataKey, string(encrypted))
+		if err != nil {
+			logger.ErrorContext(r.Context(), "auth handoff decrypt failed", "error", err.Error())
+			writeError(w, r, 500, "internal_error", "Unable to complete login")
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"session": token}})
 	}
 }
 
@@ -307,6 +383,31 @@ func oidcCallbackHandler(db *pgxpool.Pool, cfg OIDCConfig, logger *slog.Logger) 
 			identity.Subject, identity.Email, identity.Name); err != nil {
 			logger.ErrorContext(r.Context(), "oidc session insert failed", "error", err.Error())
 			writeError(w, r, 500, "internal_error", "Unable to create session")
+			return
+		}
+
+		if state.Handoff {
+			code, err := newSecret("mh_")
+			if err != nil {
+				writeError(w, r, 500, "internal_error", "Unable to finish login")
+				return
+			}
+			codeHash := sha256.Sum256([]byte(code))
+			encryptedToken, err := security.Encrypt(cfg.DataKey, token)
+			if err != nil {
+				writeError(w, r, 500, "internal_error", "Unable to finish login")
+				return
+			}
+			if _, err := db.Exec(r.Context(),
+				`INSERT INTO auth_handoffs(code_hash,token_encrypted,expires_at) VALUES($1,$2,$3)`,
+				codeHash[:], encryptedToken, time.Now().Add(handoffTTL)); err != nil {
+				logger.ErrorContext(r.Context(), "auth handoff insert failed", "error", err.Error())
+				writeError(w, r, 500, "internal_error", "Unable to finish login")
+				return
+			}
+			_, _ = db.Exec(r.Context(), `DELETE FROM auth_handoffs WHERE expires_at < now() - interval '1 day'`)
+			w.Header().Set("Cache-Control", "no-store")
+			http.Redirect(w, r, mobileHandoffScheme+"?code="+url.QueryEscape(code), http.StatusFound)
 			return
 		}
 

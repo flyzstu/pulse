@@ -258,3 +258,88 @@ func TestOIDCAllowedUserAndExchangeFailure(t *testing.T) {
 		t.Fatalf("exchange failure status=%d want 502", resp2.StatusCode)
 	}
 }
+
+func TestOIDCMobileHandoff(t *testing.T) {
+	rig := newTestRig(t)
+	fake := &fakeOIDCClient{identity: httpapi.OIDCIdentity{
+		Subject: "alice", Username: "alice", Email: "alice@example.com",
+		Name: "Alice", IDToken: "fake-id-token",
+	}}
+	server := newOIDCServer(t, rig, fake, "alice@example.com")
+	client := noRedirectClient()
+
+	status, body := getJSON(t, client, server.URL+"/api/v1/auth/info")
+	if status != http.StatusOK || body["data"].(map[string]any)["handoff"] != true {
+		t.Fatalf("info status=%d body=%v", status, body)
+	}
+
+	login, err := client.Get(server.URL + "/api/v1/auth/login?handoff=android")
+	if err != nil {
+		t.Fatal(err)
+	}
+	login.Body.Close()
+	if login.StatusCode != http.StatusFound {
+		t.Fatalf("login status=%d", login.StatusCode)
+	}
+	stateCookie := cookieByName(login.Cookies(), "pulse_oidc_state")
+	if stateCookie == nil {
+		t.Fatal("missing oidc state cookie")
+	}
+
+	req, _ := http.NewRequest(http.MethodGet,
+		server.URL+"/api/v1/auth/callback?code=good&state="+url.QueryEscape(fake.state), nil)
+	req.AddCookie(stateCookie)
+	callback, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	callback.Body.Close()
+	if callback.StatusCode != http.StatusFound {
+		t.Fatalf("callback status=%d", callback.StatusCode)
+	}
+	if cookieByName(callback.Cookies(), "pulse_session") != nil {
+		t.Fatal("handoff callback must not set a browser session cookie")
+	}
+	location := callback.Header.Get("Location")
+	if !strings.HasPrefix(location, "pulse://auth/callback?code=") {
+		t.Fatalf("handoff location=%s", location)
+	}
+	code := strings.TrimPrefix(location, "pulse://auth/callback?code=")
+	code, _ = url.QueryUnescape(code)
+	if code == "" {
+		t.Fatal("empty handoff code")
+	}
+
+	exchange := func(code string) (int, map[string]any) {
+		body := strings.NewReader(`{"code":"` + code + `"}`)
+		resp, err := http.Post(server.URL+"/api/v1/auth/handoff", "application/json", body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		raw, _ := io.ReadAll(resp.Body)
+		var decoded map[string]any
+		_ = json.Unmarshal(raw, &decoded)
+		return resp.StatusCode, decoded
+	}
+
+	exchangeStatus, exchangeBody := exchange(code)
+	if exchangeStatus != http.StatusOK {
+		t.Fatalf("exchange status=%d body=%v", exchangeStatus, exchangeBody)
+	}
+	session, _ := exchangeBody["data"].(map[string]any)["session"].(string)
+	if session == "" {
+		t.Fatalf("exchange body=%v", exchangeBody)
+	}
+
+	// Single use: replaying the code is rejected.
+	if replayStatus, _ := exchange(code); replayStatus != http.StatusUnauthorized {
+		t.Fatalf("replay status=%d want 401", replayStatus)
+	}
+
+	// The issued session token is a real Pulse session.
+	sessionCookie := &http.Cookie{Name: "pulse_session", Value: session}
+	if status, body := getJSON(t, client, server.URL+"/api/v1/session", sessionCookie); status != http.StatusOK {
+		t.Fatalf("session status=%d body=%v", status, body)
+	}
+}

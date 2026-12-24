@@ -2,7 +2,7 @@
   "name": "pulse",
   "description": "Pulse — personal notification hub",
   "private": true,
-  "version": "0.6.9",
+  "version": "0.6.10",
   "type": "module",
   "scripts": {
     "dev": "vite",
