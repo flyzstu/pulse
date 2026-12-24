@@ -20,6 +20,8 @@ spec:
         # Same opt-in as dsh/nanorouter. (An annotation does NOT work.)
         proxy.example.com/enabled: "true"
     spec:
+      securityContext:
+        fsGroup: 65532
       containers:
         - name: pulse
           image: coding.fly97.fun:8443/fly97/pulse:v0.6.9
@@ -90,6 +92,14 @@ spec:
               value: v0.6.9
             - name: PULSE_LOG_LEVEL
               value: info
+            - name: PULSE_FCM_PROJECT_ID
+              value: pulse-app-86e82
+            - name: PULSE_FCM_CREDENTIALS_FILE
+              value: /var/run/secrets/pulse-fcm/credentials.json
+          volumeMounts:
+            - name: fcm
+              mountPath: /var/run/secrets/pulse-fcm
+              readOnly: true
           readinessProbe:
             httpGet:
               path: /readyz
@@ -118,6 +128,11 @@ spec:
             runAsGroup: 65532
             capabilities:
               drop: [ALL]
+      volumes:
+        - name: fcm
+          secret:
+            secretName: pulse-fcm
+            defaultMode: 0440
 ---
 apiVersion: v1
 kind: Service
