@@ -779,3 +779,25 @@ func newStatusServer(t *testing.T, status int) string {
 	t.Cleanup(server.Close)
 	return server.URL
 }
+
+// A previously subscribed device that was later disabled must not block saving
+// a channel's selected-device list (delivery routing skips disabled devices).
+func TestChannelPushScopeToleratesDisabledDevice(t *testing.T) {
+	rig := newTestRig(t)
+	device, _ := rig.addDevice("low")
+	if _, err := rig.pool.Exec(context.Background(), `UPDATE devices SET enabled=false WHERE id=$1`, device); err != nil {
+		t.Fatal(err)
+	}
+	slug := fmt.Sprintf("scope-disabled-%d", time.Now().UnixNano())
+	status, body, raw := rig.dashboard(http.MethodPost, "/api/v1/channels",
+		fmt.Sprintf(`{"slug":%q,"name":"disabled","push_scope":"selected","push_device_ids":[%q]}`, slug, device))
+	if status != http.StatusCreated {
+		t.Fatalf("create status=%d %s", status, raw)
+	}
+	channelID := body["data"].(map[string]any)["channel"].(map[string]any)["id"].(string)
+	defer func() { _, _, _ = rig.dashboard(http.MethodDelete, "/api/v1/channels/"+channelID, "") }()
+	ids, _ := body["data"].(map[string]any)["channel"].(map[string]any)["push_device_ids"].([]any)
+	if len(ids) != 1 || ids[0] != device.String() {
+		t.Fatalf("push_device_ids=%v want [%s]", ids, device)
+	}
+}

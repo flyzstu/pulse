@@ -24,7 +24,7 @@ spec:
         fsGroup: 65532
       containers:
         - name: pulse
-          image: coding.fly97.fun:8443/fly97/pulse:v0.6.10
+          image: coding.fly97.fun:8443/fly97/pulse:v0.6.11
           imagePullPolicy: Always
           ports:
             - name: http
@@ -89,7 +89,7 @@ spec:
             - name: PULSE_MIGRATIONS_DIR
               value: /app/migrations
             - name: PULSE_VERSION
-              value: v0.6.10
+              value: v0.6.11
             - name: PULSE_LOG_LEVEL
               value: info
             - name: PULSE_FCM_PROJECT_ID

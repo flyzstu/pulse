@@ -325,8 +325,11 @@ func replaceChannelPushDevices(ctx context.Context, tx pgx.Tx, channelID uuid.UU
 			continue
 		}
 		seen[deviceID] = true
+		// Disabled devices are tolerated here: delivery routing already skips
+		// them (d.enabled), and rejecting the whole list made saving a channel
+		// impossible whenever a previously subscribed device was disabled.
 		tag, err := tx.Exec(ctx,
-			`INSERT INTO channel_push_devices(channel_id,device_id) SELECT $1,id FROM devices WHERE id=$2 AND enabled AND revoked_at IS NULL`,
+			`INSERT INTO channel_push_devices(channel_id,device_id) SELECT $1,id FROM devices WHERE id=$2 AND revoked_at IS NULL`,
 			channelID, deviceID)
 		if err != nil {
 			return err
