@@ -389,6 +389,28 @@ export interface paths {
         patch: operations["updateDevice"];
         trace?: never;
     };
+    "/api/v1/devices/{device_id}/fcm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                device_id: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Unregister the device's FCM push token (logout/uninstall)
+         * @description Clears the stored registration token; delivery stops. The device row itself is kept.
+         */
+        delete: operations["unregisterDeviceFCM"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/push/vapid-public-key": {
         parameters: {
             query?: never;
@@ -745,7 +767,7 @@ export interface components {
             name: string;
             identifier: string;
             /** @enum {string} */
-            platform: "web" | "ios_pwa" | "android_pwa" | "desktop_pwa" | "unknown";
+            platform: "web" | "ios_pwa" | "android_pwa" | "desktop_pwa" | "android" | "ios" | "unknown";
             user_agent?: string | null;
             enabled: boolean;
             min_priority: components["schemas"]["Priority"];
@@ -753,6 +775,8 @@ export interface components {
             last_seen_at: string | null;
             /** Format: date-time */
             created_at: string;
+            /** @description Whether a usable FCM registration token is stored. The token itself is never echoed back. */
+            fcm_enabled: boolean;
         };
         UpdateDeviceRequest: {
             name?: string;
@@ -763,9 +787,11 @@ export interface components {
             installation_id: string;
             name: string;
             /** @enum {string} */
-            platform: "web" | "ios_pwa" | "android_pwa" | "desktop_pwa" | "unknown";
+            platform: "web" | "ios_pwa" | "android_pwa" | "desktop_pwa" | "android" | "ios" | "unknown";
             user_agent?: string;
             identifier?: string;
+            /** @description FCM registration token to register. Re-posting the same installation_id with a new token rotates it and re-arms delivery. Session + CSRF protected; omit for non-FCM devices. */
+            fcm_token?: string;
         };
         PushSubscription: {
             id: components["schemas"]["UUID"];
@@ -1716,6 +1742,36 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["Unprocessable"];
+        };
+    };
+    unregisterDeviceFCM: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                device_id: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description FCM token cleared */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataResponse"] & {
+                        data?: {
+                            id: components["schemas"]["UUID"];
+                            /** @enum {boolean} */
+                            fcm_enabled: false;
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
         };
     };
     getVapidPublicKey: {

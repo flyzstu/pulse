@@ -24,6 +24,8 @@ const PLATFORM_ICON: Record<Device["platform"], LucideIcon> = {
   web: MonitorSmartphone,
   ios_pwa: Smartphone,
   android_pwa: Smartphone,
+  android: Smartphone,
+  ios: Smartphone,
   desktop_pwa: Laptop,
   unknown: MonitorSmartphone,
 };
@@ -161,10 +163,13 @@ function DeviceRow({
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
           <span className="truncate text-base font-semibold text-ink">{device.name}</span>
+          {device.fcm_enabled && (
+            <Badge variant="success">{t("dev.badgeFcm")}</Badge>
+          )}
           {subscriptionCount > 0 ? (
             <Badge variant="success">{t("dev.pushCount", { n: subscriptionCount })}</Badge>
           ) : (
-            <Badge variant="neutral">{t("dev.badgeNone")}</Badge>
+            !device.fcm_enabled && <Badge variant="neutral">{t("dev.badgeNone")}</Badge>
           )}
         </div>
         <div className="mt-0.5 truncate text-xs text-ink-tertiary">

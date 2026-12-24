@@ -2,14 +2,14 @@
   "name": "pulse",
   "description": "Pulse — personal notification hub",
   "private": true,
-  "version": "0.6.11",
+  "version": "0.6.12",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "icons": "node scripts/generate-icons.mjs",
-    "gen:api": "openapi-typescript docs/contracts/pulse-contract-v1/openapi.yaml -o src/api/generated/api.d.ts",
+    "gen:api": "openapi-typescript ../docs/contracts/openapi.yaml -o src/api/generated/api.d.ts",
     "dev:mock": "node server/mock-server.mjs"
   },
   "dependencies": {
