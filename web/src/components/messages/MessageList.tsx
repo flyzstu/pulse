@@ -242,7 +242,7 @@ export function MessageList({ selectedId, onSelect, variant }: Props) {
 
       {variant === "desktop" && <FilterBar onClear={() => { clearFilters(); setSearch(""); }} />}
 
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain" role="listbox" aria-label={t(titleKey)}>
+      <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain" role="listbox" aria-label={t(titleKey)}>
         {query.isLoading ? (
           <ListSkeleton variant={variant} />
         ) : query.isError ? (

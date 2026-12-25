@@ -418,14 +418,14 @@
 
   /* JSON payload syntax colors */
   .payload-code {
-    color: var(--color-ink);
+    color: var(--color-on-surface);
     white-space: pre;
   }
   .payload-code .tk-key { color: #7c62d6; }
   .payload-code .tk-str { color: #167a63; }
   .payload-code .tk-num { color: #b25616; }
   .payload-code .tk-lit { color: #b25616; }
-  .payload-code .tk-pun { color: var(--color-ink-tertiary); }
+  .payload-code .tk-pun { color: var(--color-on-surface-variant); }
   .dark .payload-code .tk-key { color: #a99ae8; }
   .dark .payload-code .tk-str { color: #5ec9a4; }
   .dark .payload-code .tk-num,

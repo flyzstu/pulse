@@ -72,7 +72,7 @@ export function AppShell() {
               ? "overflow-hidden pb-0"
               : cn(
                   "pb-[calc(60px+env(safe-area-inset-bottom))] md:pb-0",
-                  onInbox ? "overflow-hidden" : "overflow-y-auto overscroll-contain",
+                  onInbox ? "overflow-hidden" : "overflow-y-auto overflow-x-hidden overscroll-contain",
                 ),
           )}
         >

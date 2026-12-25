@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
+import { QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { RouterProvider } from "react-router";
 import { useEffect } from "react";
 import { TooltipProvider, Toaster } from "@/components/ui/primitives";
@@ -9,16 +9,10 @@ import { useSession } from "@/stores/session";
 import { useChannels, queryKeys } from "@/api/hooks";
 import { setRealtimeEventHandler, setRealtimeResyncHandler, useRealtime } from "@/websocket/client";
 import { useT } from "@/i18n";
+import { queryClient } from "@/api/queryClient";
 import type { WsServerEvent } from "@/api/types";
 
-export const queryClient = new QueryClient({
-  defaultOptions: {
-    // staleTime keeps resume-from-background from refetching every query at
-    // once; the WebSocket (resume / replay / resync) keeps caches fresh.
-    queries: { retry: 1, refetchOnWindowFocus: true, refetchOnReconnect: true, staleTime: 30_000 },
-    mutations: { retry: 0 },
-  },
-});
+export { queryClient };
 
 /**
  * Session gate: connect / signed-out / unreachable / authenticated.

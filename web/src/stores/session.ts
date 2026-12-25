@@ -10,6 +10,7 @@ import {
 import { useRealtime } from "@/websocket/client";
 import { useInbox } from "@/stores/inbox";
 import { unsubscribeCurrentDevice } from "@/push/service";
+import { queryClient } from "@/api/queryClient";
 
 export type SessionPhase = "checking" | "authenticated" | "unauthenticated" | "unreachable";
 
@@ -65,8 +66,6 @@ async function purgeUserData(): Promise<void> {
     // Storage unavailable or already gone.
   }
   try {
-    // Dynamic import: providers.tsx imports this store (cycle otherwise).
-    const { queryClient } = await import("@/app/providers");
     queryClient.clear();
   } catch {
     // Nothing to clear.

@@ -335,7 +335,7 @@ function ReplyComposer({ messageId }: { messageId: string }) {
     );
   };
   return (
-    <div className="border-t border-outline-variant/60 bg-surface px-3 pt-2.5 pb-[calc(env(safe-area-inset-bottom)+10px)] md:bg-surface-lowest md:px-6 md:py-3">
+    <div className="border-t border-outline-variant/60 bg-surface px-3 pt-2.5 pb-[calc(env(safe-area-inset-bottom)+10px)] focus-within:pb-2.5 md:bg-surface-lowest md:px-6 md:py-3">
       <div className="flex items-end gap-2">
         <Textarea
           ref={textareaRef}
