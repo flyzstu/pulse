@@ -4,17 +4,17 @@ import remarkGfm from "remark-gfm";
 /** Renders message bodies with quiet, document-like MD3 styling. */
 export function Markdown({ content }: { content: string }) {
   return (
-    <div className="text-body-lg leading-relaxed text-on-surface">
+    <div className="min-w-0 break-words text-body-lg leading-relaxed text-on-surface">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={{
-          a: (props) => <a {...props} target="_blank" rel="noreferrer" className="text-primary hover:underline" />,
+          a: (props) => <a {...props} target="_blank" rel="noreferrer" className="break-words text-primary hover:underline" />,
           code: ({ className, children, ...props }) => {
             const isBlock = /language-/.test(className ?? "");
             if (isBlock) {
               return (
                 <code
-                  className="block overflow-x-auto rounded-md3-md border border-outline-variant bg-surface-high px-3 py-2 font-mono text-sm text-on-surface"
+                  className="block max-w-full overflow-x-auto rounded-md3-md border border-outline-variant bg-surface-high px-3 py-2 font-mono text-sm text-on-surface"
                   {...props}
                 >
                   {children}
@@ -22,14 +22,14 @@ export function Markdown({ content }: { content: string }) {
               );
             }
             return (
-              <code className="rounded-[5px] bg-surface-high px-1.5 py-0.5 font-mono text-[0.86em] text-on-surface" {...props}>
+              <code className="break-all rounded-[5px] bg-surface-high px-1.5 py-0.5 font-mono text-[0.86em] text-on-surface" {...props}>
                 {children}
               </code>
             );
           },
           pre: ({ children }) => <>{children}</>,
           table: ({ children }) => (
-            <div className="overflow-x-auto">
+            <div className="max-w-full overflow-x-auto">
               <table className="w-full border-collapse text-body-md" {...({} as object)}>
                 {children}
               </table>

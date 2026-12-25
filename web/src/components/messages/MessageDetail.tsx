@@ -196,7 +196,7 @@ export function MessageDetail({ message: listMessage, onBack, showBack, autoMark
         </div>
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 md:px-6 md:pb-8">
+      <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-4 py-4 md:px-6 md:pb-8">
         {message.body ? <Markdown content={message.body} /> : null}
         {message.payload && Object.keys(message.payload).length > 0 ? (
           <div className="mt-6">
