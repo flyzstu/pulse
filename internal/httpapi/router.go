@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"github.com/pulse/pulse-server/internal/push"
 )
 
 type Pinger interface {
@@ -17,6 +18,10 @@ type Pinger interface {
 }
 
 func NewRouter(version string, db *pgxpool.Pool, vapidPublicKey, vapidPrivateKey, vapidSubject, dataEncryptionKey string, allowedOrigins []string, fcmEnabled bool, logger *slog.Logger, oidcConfigs ...OIDCConfig) http.Handler {
+	return NewRouterWithFCM(version, db, vapidPublicKey, vapidPrivateKey, vapidSubject, dataEncryptionKey, allowedOrigins, fcmEnabled, nil, logger, oidcConfigs...)
+}
+
+func NewRouterWithFCM(version string, db *pgxpool.Pool, vapidPublicKey, vapidPrivateKey, vapidSubject, dataEncryptionKey string, allowedOrigins []string, fcmEnabled bool, fcmSender *push.FCMSender, logger *slog.Logger, oidcConfigs ...OIDCConfig) http.Handler {
 	registry := prometheus.NewRegistry()
 	metrics := newRequestMetrics(registry)
 
@@ -76,7 +81,7 @@ func NewRouter(version string, db *pgxpool.Pool, vapidPublicKey, vapidPrivateKey
 		dashboard.Get("/messages/{message_id}", func(w http.ResponseWriter, r *http.Request) { getMessage(db, w, r) })
 		dashboard.Patch("/messages/{message_id}", func(w http.ResponseWriter, r *http.Request) { updateMessage(db, w, r) })
 		dashboard.Delete("/messages/{message_id}", func(w http.ResponseWriter, r *http.Request) { deleteMessage(db, w, r) })
-		registerManagementRoutes(dashboard, db, vapidPublicKey, vapidPrivateKey, vapidSubject, dataEncryptionKey)
+		registerManagementRoutes(dashboard, db, vapidPublicKey, vapidPrivateKey, vapidSubject, dataEncryptionKey, fcmSender)
 		dashboard.Get("/events", func(w http.ResponseWriter, r *http.Request) { replayEvents(db, w, r) })
 		dashboard.Post("/ws-ticket", func(w http.ResponseWriter, r *http.Request) { createWSTicket(db, w, r) })
 		dashboard.Get("/push/vapid-public-key", func(w http.ResponseWriter, r *http.Request) { getVapidPublicKey(w, r, vapidPublicKey) })

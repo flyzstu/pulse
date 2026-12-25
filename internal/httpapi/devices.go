@@ -38,7 +38,7 @@ type updateDeviceRequest struct {
 	MinPriority *string `json:"min_priority,omitempty"`
 }
 
-const deviceSelect = `SELECT id, installation_id, name, identifier, platform, user_agent, enabled, min_priority, last_seen_at, created_at, (fcm_token IS NOT NULL) AS fcm_enabled FROM devices`
+const deviceSelect = `SELECT id, installation_id, name, identifier, platform, user_agent, enabled, min_priority, last_seen_at, created_at, (fcm_token IS NOT NULL AND fcm_disabled_at IS NULL) AS fcm_enabled FROM devices`
 
 func scanDevice(row pgx.Row) (deviceRecord, error) {
 	var x deviceRecord
@@ -268,7 +268,7 @@ func revokeDevice(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 	}
 	defer func() { _ = tx.Rollback(r.Context()) }()
 
-	tag, err := tx.Exec(r.Context(), `UPDATE devices SET enabled=false,revoked_at=now(),updated_at=now() WHERE id=$1 AND revoked_at IS NULL`, id)
+	tag, err := tx.Exec(r.Context(), `UPDATE devices SET enabled=false,revoked_at=now(),fcm_token=NULL,fcm_disabled_at=now(),updated_at=now() WHERE id=$1 AND revoked_at IS NULL`, id)
 	if err != nil {
 		writeError(w, r, 500, "internal_error", "Unable to revoke device")
 		return
@@ -292,7 +292,7 @@ func revokeDevice(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(204)
 }
 
-func testDevice(db *pgxpool.Pool, vapidPublicKey, vapidPrivateKey, vapidSubject, dataEncryptionKey string, w http.ResponseWriter, r *http.Request) {
+func testDevice(db *pgxpool.Pool, vapidPublicKey, vapidPrivateKey, vapidSubject, dataEncryptionKey string, fcmSender *push.FCMSender, w http.ResponseWriter, r *http.Request) {
 	id, ok := pathUUID(w, r, "device_id")
 	if !ok {
 		return
@@ -313,6 +313,40 @@ func testDevice(db *pgxpool.Pool, vapidPublicKey, vapidPrivateKey, vapidSubject,
 	priority := "normal"
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
+
+	// Prefer FCM when this device carries an active FCM registration token.
+	var fcmToken string
+	fcmErr := db.QueryRow(r.Context(),
+		`SELECT fcm_token FROM devices WHERE id=$1 AND revoked_at IS NULL AND fcm_token IS NOT NULL AND fcm_disabled_at IS NULL`, dev.ID).Scan(&fcmToken)
+	if fcmErr == nil && fcmToken != "" {
+		if fcmSender == nil {
+			writeError(w, r, 422, "test_failed", "服务端未配置 FCM 推送凭据")
+			return
+		}
+		err := fcmSender.Send(ctx, fcmToken, map[string]string{
+			"message_id": uuid.NewString(),
+			"title":      title,
+			"body":       body,
+			"priority":   priority,
+			"channel":    "test",
+		}, priority)
+		if err != nil {
+			slog.Warn("device test fcm push failed", "device_id", dev.ID, "error", err)
+			if errors.Is(err, push.ErrSubscriptionExpired) {
+				_, _ = db.Exec(r.Context(), `UPDATE devices SET fcm_disabled_at=now(),updated_at=now() WHERE id=$1`, dev.ID)
+				writeError(w, r, 422, "test_failed", "FCM 推送令牌已失效，请在手机端重新打开或登录 App")
+			} else {
+				writeError(w, r, 422, "test_failed", "FCM 测试发送失败，请检查服务端日志或网络连接")
+			}
+			return
+		}
+		writeJSON(w, 200, map[string]any{"data": map[string]any{"success": true, "message": "FCM 测试通知已成功发送"}})
+		return
+	}
+	if fcmErr != nil && !errors.Is(fcmErr, pgx.ErrNoRows) {
+		writeError(w, r, 500, "internal_error", "Unable to load device FCM token")
+		return
+	}
 
 	var endpoint, p256dhEnc, authEnc string
 	err = db.QueryRow(r.Context(),

@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/pulse/pulse-server/internal/outbox"
+	"github.com/pulse/pulse-server/internal/push"
 )
 
 type channelRecord struct {
@@ -63,7 +64,7 @@ func insertManagementEvent(r *http.Request, tx pgx.Tx, eventType, aggregateType 
 	return err
 }
 
-func registerManagementRoutes(r chi.Router, db *pgxpool.Pool, vapidPublicKey, vapidPrivateKey, vapidSubject, dataEncryptionKey string) {
+func registerManagementRoutes(r chi.Router, db *pgxpool.Pool, vapidPublicKey, vapidPrivateKey, vapidSubject, dataEncryptionKey string, fcmSender *push.FCMSender) {
 	r.Get("/channels", func(w http.ResponseWriter, r *http.Request) { listChannels(db, w, r) })
 	r.Post("/channels", func(w http.ResponseWriter, r *http.Request) { createChannel(db, dataEncryptionKey, w, r) })
 	r.Get("/channels/{channel_id}", func(w http.ResponseWriter, r *http.Request) { getChannel(db, dataEncryptionKey, w, r) })
@@ -78,7 +79,7 @@ func registerManagementRoutes(r chi.Router, db *pgxpool.Pool, vapidPublicKey, va
 	r.Delete("/devices/{device_id}", func(w http.ResponseWriter, r *http.Request) { revokeDevice(db, w, r) })
 	r.Delete("/devices/{device_id}/fcm", func(w http.ResponseWriter, r *http.Request) { unregisterDeviceFCM(db, w, r) })
 	r.Post("/devices/{device_id}/test", func(w http.ResponseWriter, r *http.Request) {
-		testDevice(db, vapidPublicKey, vapidPrivateKey, vapidSubject, dataEncryptionKey, w, r)
+		testDevice(db, vapidPublicKey, vapidPrivateKey, vapidSubject, dataEncryptionKey, fcmSender, w, r)
 	})
 }
 

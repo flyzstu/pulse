@@ -62,9 +62,19 @@ func run() error {
 		return err
 	}
 
+	var fcmSender *push.FCMSender
+	if cfg.FCMEnabled() {
+		var err error
+		fcmSender, err = push.NewFCMSenderFromFile(cfg.FCMProjectID, cfg.FCMCredentialsFile)
+		if err != nil {
+			return fmt.Errorf("configure fcm sender: %w", err)
+		}
+		logger.Info("fcm delivery enabled", "project_id", cfg.FCMProjectID)
+	}
+
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           httpapi.NewRouter(cfg.Version, db.Pool, cfg.VAPIDPublicKey, cfg.VAPIDPrivateKey, cfg.VAPIDSubject, cfg.DataEncryptionKey, cfg.AllowedOrigins, cfg.FCMEnabled(), logger, oidcConfigs...),
+		Handler:           httpapi.NewRouterWithFCM(cfg.Version, db.Pool, cfg.VAPIDPublicKey, cfg.VAPIDPrivateKey, cfg.VAPIDSubject, cfg.DataEncryptionKey, cfg.AllowedOrigins, cfg.FCMEnabled(), fcmSender, logger, oidcConfigs...),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		IdleTimeout:       60 * time.Second,
@@ -74,13 +84,8 @@ func run() error {
 	defer cancelService()
 	backgroundWorker := worker.New(db.Pool, logger, cfg.VAPIDPublicKey, cfg.VAPIDPrivateKey, cfg.VAPIDSubject, cfg.DataEncryptionKey)
 	backgroundWorker.SetPublicBaseURL(cfg.PublicBaseURL)
-	if cfg.FCMEnabled() {
-		fcmSender, err := push.NewFCMSenderFromFile(cfg.FCMProjectID, cfg.FCMCredentialsFile)
-		if err != nil {
-			return fmt.Errorf("configure fcm sender: %w", err)
-		}
+	if fcmSender != nil {
 		backgroundWorker.SetFCMSender(fcmSender)
-		logger.Info("fcm delivery enabled", "project_id", cfg.FCMProjectID)
 	}
 	workerDone := make(chan struct{})
 	go func() {
