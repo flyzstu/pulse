@@ -7,12 +7,14 @@ import { useStats } from "@/api/hooks";
 import { useRealtime } from "@/websocket/client";
 import { useT } from "@/i18n";
 
-/** Context-aware iOS translucent top bar for mobile (<768px). */
+/** MD3 small top app bar for mobile (<768px); tonal fill on scroll-under. */
 export function MobileTopBar({
   pathname,
+  scrolled = false,
   onOpenSearch,
 }: {
   pathname: string;
+  scrolled?: boolean;
   onOpenSearch?: () => void;
 }) {
   const t = useT();
@@ -44,12 +46,17 @@ export function MobileTopBar({
   const showInboxMeta = pathname.startsWith("/inbox");
 
   return (
-    <header className="sticky top-0 z-30 border-b border-line/80 bg-surface/85 pt-safe backdrop-blur-xl">
-      <div className="flex h-13 items-center gap-2.5 px-4">
-        <div className="flex min-w-0 flex-1 items-baseline gap-2">
-          <h1 className="truncate text-[22px] font-bold tracking-tight text-ink">{title}</h1>
+    <header
+      className={cn(
+        "sticky top-0 z-30 pt-safe transition-colors duration-200 motion-reduce:transition-none",
+        scrolled ? "bg-surface-container" : "bg-surface",
+      )}
+    >
+      <div className="flex min-h-16 items-center gap-2 px-4">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <h1 className="truncate text-title-lg font-medium text-on-surface">{title}</h1>
           {showInboxMeta && (
-            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-surface-muted px-2 py-0.5 text-xs font-medium text-ink-secondary">
+            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-surface-high px-2.5 py-1 text-label-md text-on-surface-variant">
               <ConnectionDot status={status} />
               {unread > 0 ? t("conn.unreadCount", { n: unread }) : t("mobile.topCaughtUp")}
             </span>
@@ -60,20 +67,24 @@ export function MobileTopBar({
             type="button"
             onClick={handleRefresh}
             disabled={spinning || isFetching > 0}
-            className="flex size-10 items-center justify-center rounded-full text-ink-secondary hover:bg-hover active:bg-active disabled:opacity-60"
+            className="md-state-layer flex size-12 items-center justify-center rounded-full text-on-surface-variant disabled:pointer-events-none disabled:opacity-40"
             aria-label={t("common.refresh")}
             title={t("common.refresh")}
           >
-            <RotateCw className={cn("size-[18px]", (spinning || isFetching > 0) && "animate-spin")} />
+            <RotateCw
+              className={cn("size-5", (spinning || isFetching > 0) && "animate-spin")}
+              aria-hidden="true"
+            />
           </button>
           {onOpenSearch ? (
             <button
               type="button"
               onClick={onOpenSearch}
-              className="flex size-10 items-center justify-center rounded-full text-brand hover:bg-hover active:bg-active"
+              className="md-state-layer flex size-12 items-center justify-center rounded-full text-primary"
               aria-label={t("list.searchPlaceholder")}
+              title={t("list.searchPlaceholder")}
             >
-              <Search className="size-[18px]" />
+              <Search className="size-5" aria-hidden="true" />
             </button>
           ) : null}
         </div>

@@ -4,6 +4,7 @@ import { persist } from "zustand/middleware";
 export type Density = "comfortable" | "compact";
 export type TimeFormat = "auto" | "12h" | "24h";
 export type LanguagePref = "system" | "en" | "zh";
+export type AccentScheme = "green" | "blue";
 
 /**
  * Device-local UI preferences.
@@ -17,6 +18,7 @@ interface LocalPrefsState {
   density: Density;
   timeFormat: TimeFormat;
   markReadOnOpen: boolean;
+  accent: AccentScheme;
   update: (patch: Partial<Omit<LocalPrefsState, "update">>) => void;
 }
 
@@ -25,6 +27,7 @@ const defaults = {
   density: "comfortable" as Density,
   timeFormat: "auto" as TimeFormat,
   markReadOnOpen: true,
+  accent: "green" as AccentScheme,
 };
 
 export const useLocalPrefs = create<LocalPrefsState>()(

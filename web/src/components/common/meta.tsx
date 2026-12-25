@@ -19,7 +19,7 @@ export function SourceAvatar({ source, className }: { source: string; className?
   return (
     <span
       className={cn(
-        "flex size-7 shrink-0 items-center justify-center rounded-md border border-line bg-surface-muted text-ink-secondary [&_svg]:size-3.5",
+        "flex size-8 shrink-0 items-center justify-center rounded-full bg-surface-high text-on-surface-variant [&_svg]:size-4",
         className,
       )}
       aria-hidden

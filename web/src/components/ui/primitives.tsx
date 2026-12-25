@@ -2,10 +2,11 @@ import { useEffect, useState } from "react";
 import * as RadixDialog from "@radix-ui/react-dialog";
 import * as RadixSwitch from "@radix-ui/react-switch";
 import * as RadixTooltip from "@radix-ui/react-tooltip";
-import { X } from "lucide-react";
+import { Check, X } from "lucide-react";
 import { cn } from "@/utils";
 import { useToasts } from "@/stores/toasts";
 import { useT } from "@/i18n";
+import { Button } from "./button";
 
 /* --------------------------------- Dialog --------------------------------- */
 
@@ -23,7 +24,7 @@ export function Modal({ title, description, children, sheet = false, wide = fals
   return (
     <RadixDialog.Root {...props}>
       <RadixDialog.Portal>
-        <RadixDialog.Overlay className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[2px] animate-fade-in" />
+        <RadixDialog.Overlay className="fixed inset-0 z-50 bg-black/45 animate-fade-in" />
         <div
           className={cn(
             "fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-6",
@@ -32,33 +33,35 @@ export function Modal({ title, description, children, sheet = false, wide = fals
         >
           <RadixDialog.Content
             className={cn(
-              "relative w-full bg-surface-raised shadow-pop outline-none animate-pop-in",
-              "max-h-[88dvh] overflow-y-auto rounded-t-xl sm:rounded-xl",
+              "relative w-full bg-surface-high shadow-elev-3 outline-none animate-pop-in",
+              "max-h-[88dvh] overflow-y-auto rounded-t-[28px] sm:rounded-[28px]",
               wide ? "sm:max-w-2xl" : "sm:max-w-md",
             )}
           >
             <div className={cn("flex flex-col", sheet && "pb-safe")}>
-              <div className="flex items-start justify-between gap-4 px-5 pt-5 sm:pt-6">
+              <div className="flex items-start justify-between gap-4 px-6 pt-6">
                 <div>
-                  <RadixDialog.Title className="text-lg font-semibold text-ink">
+                  <RadixDialog.Title className="text-title-lg font-medium text-on-surface">
                     {title}
                   </RadixDialog.Title>
                   {description ? (
-                    <RadixDialog.Description className="mt-0.5 text-base text-ink-secondary">
+                    <RadixDialog.Description className="mt-1 text-body-md text-on-surface-variant">
                       {description}
                     </RadixDialog.Description>
                   ) : null}
                 </div>
                 <RadixDialog.Close
-                  className="rounded-md p-1.5 text-ink-tertiary hover:bg-hover hover:text-ink"
+                  className="size-9 rounded-full flex items-center justify-center text-on-surface-variant md-state-layer"
                   aria-label={t("common.close")}
                 >
                   <X className="size-4" />
                 </RadixDialog.Close>
               </div>
-              <div className="px-5 py-5">{children}</div>
+              <div className="px-6 py-5">{children}</div>
             </div>
-            {sheet ? <div className="pointer-events-none absolute left-1/2 top-2 h-1 w-9 -translate-x-1/2 rounded-full bg-line-strong sm:hidden" /> : null}
+            {sheet ? (
+              <div className="pointer-events-none absolute left-1/2 top-2 h-1 w-8 -translate-x-1/2 rounded-full bg-on-surface-variant/40 sm:hidden" />
+            ) : null}
           </RadixDialog.Content>
         </div>
       </RadixDialog.Portal>
@@ -86,12 +89,21 @@ export function Switch({
       onCheckedChange={onCheckedChange}
       disabled={disabled}
       className={cn(
-        "relative h-[26px] w-[44px] shrink-0 rounded-full border border-transparent transition-colors duration-150",
-        checked ? "bg-success" : "bg-line-strong",
+        "relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border-2 transition-colors duration-200",
+        checked ? "border-transparent bg-primary" : "border-outline bg-surface-highest",
         disabled && "cursor-not-allowed opacity-50",
       )}
     >
-      <RadixSwitch.Thumb className="block size-[22px] translate-x-[1px] rounded-full bg-white shadow-sm transition-transform duration-150 data-[state=checked]:translate-x-[19px]" />
+      <RadixSwitch.Thumb
+        className={cn(
+          "flex items-center justify-center rounded-full transition-all duration-200",
+          checked
+            ? "size-[22px] translate-x-[21px] bg-on-primary text-primary"
+            : "size-3.5 translate-x-[5px] bg-outline",
+        )}
+      >
+        {checked ? <Check className="size-3.5 stroke-[2.75]" aria-hidden /> : null}
+      </RadixSwitch.Thumb>
     </RadixSwitch.Root>
   );
 }
@@ -112,8 +124,10 @@ export function SwitchRow({
   return (
     <label className={cn("flex items-center justify-between gap-4 py-2.5", disabled ? "opacity-50" : "cursor-pointer")}>
       <span>
-        <span className="block text-base font-medium text-ink">{label}</span>
-        {description ? <span className="mt-0.5 block text-xs text-ink-secondary">{description}</span> : null}
+        <span className="block text-body-lg font-medium text-on-surface">{label}</span>
+        {description ? (
+          <span className="mt-0.5 block text-body-md text-on-surface-variant">{description}</span>
+        ) : null}
       </span>
       <Switch checked={checked} onCheckedChange={onCheckedChange} disabled={disabled} />
     </label>
@@ -137,7 +151,7 @@ export function Tip({ content, children }: { content: string; children: React.Re
       <RadixTooltip.Portal>
         <RadixTooltip.Content
           sideOffset={6}
-          className="z-[60] max-w-56 rounded-md bg-surface-raised px-2.5 py-1.5 text-xs text-ink shadow-pop border border-line animate-fade-in"
+          className="z-[60] max-w-56 rounded-md bg-inverse-surface px-2.5 py-1.5 text-label-md text-inverse-on-surface shadow-elev-2 animate-fade-in"
         >
           {content}
         </RadixTooltip.Content>
@@ -164,29 +178,37 @@ export function Segmented<T extends string>({
   return (
     <div
       className={cn(
-        "inline-flex rounded-lg bg-surface-muted p-0.5",
-        wrap && "flex flex-wrap",
+        "inline-flex rounded-full border border-outline overflow-hidden divide-x divide-outline",
+        wrap && "flex flex-wrap rounded-2xl",
         className,
       )}
       role="tablist"
     >
-      {options.map((opt) => (
-        <button
-          key={opt.value}
-          role="tab"
-          aria-selected={value === opt.value}
-          onClick={() => onChange(opt.value)}
-          className={cn(
-            "inline-flex items-center justify-center gap-1.5 rounded-[7px] px-3 py-1.5 text-base font-medium transition-all duration-150",
-            value === opt.value
-              ? "bg-surface text-ink shadow-card"
-              : "text-ink-secondary hover:text-ink",
-          )}
-        >
-          {opt.icon ? <opt.icon className="size-3.5" /> : null}
-          {opt.label}
-        </button>
-      ))}
+      {options.map((opt) => {
+        const selected = value === opt.value;
+        return (
+          <button
+            key={opt.value}
+            type="button"
+            role="tab"
+            aria-selected={selected}
+            onClick={() => onChange(opt.value)}
+            className={cn(
+              "inline-flex min-h-9 items-center justify-center gap-1.5 px-3.5 py-1.5 text-label-lg md-state-layer transition-colors",
+              selected
+                ? "bg-secondary-container text-on-secondary-container font-semibold"
+                : "bg-transparent text-on-surface",
+            )}
+          >
+            {opt.icon ? (
+              <opt.icon className="size-3.5" />
+            ) : selected ? (
+              <Check className="size-3.5 shrink-0" aria-hidden />
+            ) : null}
+            {opt.label}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -214,24 +236,18 @@ export function ConfirmDialog({
   return (
     <Modal open={open} onOpenChange={onOpenChange} title={title} description={description}>
       <div className="flex justify-end gap-2">
-        <button
-          onClick={() => onOpenChange(false)}
-          className="h-9 rounded-md border border-line-strong px-3.5 text-base font-medium text-ink-secondary hover:bg-hover"
-        >
+        <Button variant="text" onClick={() => onOpenChange(false)}>
           {t("common.cancel")}
-        </button>
-        <button
+        </Button>
+        <Button
+          variant={destructive ? "danger" : "filled"}
           onClick={() => {
             onConfirm();
             onOpenChange(false);
           }}
-          className={cn(
-            "h-9 rounded-md px-3.5 text-base font-medium text-white",
-            destructive ? "bg-danger hover:brightness-95" : "bg-brand hover:bg-brand-strong",
-          )}
         >
           {confirmLabel}
-        </button>
+        </Button>
       </div>
     </Modal>
   );
@@ -246,22 +262,28 @@ function useToaster() {
 export function Toaster() {
   const toasts = useToaster();
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-24 z-[70] flex flex-col items-center gap-2 px-4 sm:bottom-6 sm:items-end sm:px-6">
+    <div className="pointer-events-none fixed inset-x-0 bottom-[calc(72px+env(safe-area-inset-bottom))] z-[70] flex flex-col items-center gap-2 px-4 sm:bottom-6 sm:items-end sm:px-6">
       {toasts.map((t) => (
         <div
           key={t.id}
           className={cn(
-            "pointer-events-auto flex items-center gap-3 rounded-full border px-4 py-2 text-sm font-medium shadow-pop animate-pop-in backdrop-blur-xl",
+            "pointer-events-auto flex items-center gap-3 rounded-md px-4 py-2.5 text-body-md font-medium shadow-elev-3 animate-pop-in",
             t.tone === "error"
-              ? "border-danger/30 bg-danger-soft text-danger"
-              : "border-line bg-surface-raised/95 text-ink",
+              ? "bg-error-container text-on-error-container"
+              : "bg-inverse-surface text-inverse-on-surface",
           )}
         >
           <span>{t.message}</span>
           {t.action ? (
             <button
+              type="button"
               onClick={t.action.onClick}
-              className="font-medium text-brand hover:underline"
+              className={cn(
+                "font-semibold",
+                t.tone === "error"
+                  ? "text-on-error-container underline"
+                  : "text-inverse-primary hover:underline",
+              )}
             >
               {t.action.label}
             </button>
@@ -279,21 +301,31 @@ export function SectionCard({
   action,
   children,
   className,
+  variant = "filled",
 }: {
   title?: string;
   action?: React.ReactNode;
   children: React.ReactNode;
   className?: string;
+  variant?: "filled" | "outlined" | "elevated";
 }) {
   return (
-    <section className={cn("rounded-2xl border border-line/80 bg-surface shadow-card", className)}>
+    <section
+      className={cn(
+        "rounded-2xl",
+        variant === "filled" && "bg-surface-low",
+        variant === "outlined" && "border border-outline-variant bg-surface",
+        variant === "elevated" && "bg-surface-low shadow-elev-1",
+        className,
+      )}
+    >
       {title ? (
-        <header className="flex items-center justify-between gap-3 border-b border-line/80 px-4 py-3">
-          <h2 className="text-base font-semibold text-ink">{title}</h2>
+        <header className="flex items-center justify-between gap-3 px-5 pt-4 pb-2">
+          <h2 className="text-title-md font-medium text-on-surface">{title}</h2>
           {action}
         </header>
       ) : null}
-      <div className="p-4">{children}</div>
+      <div className={cn("p-5", title && "pt-2")}>{children}</div>
     </section>
   );
 }
@@ -304,7 +336,7 @@ export function Spinner({ className }: { className?: string }) {
   return (
     <span
       className={cn(
-        "inline-block size-4 animate-spin rounded-full border-2 border-line-strong border-t-brand",
+        "inline-block size-4 animate-spin rounded-full border-2 border-outline-variant border-t-primary",
         className,
       )}
       role="status"

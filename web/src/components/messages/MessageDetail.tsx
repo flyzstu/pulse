@@ -10,7 +10,7 @@ import { useT, type TKey } from "@/i18n";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/input";
-import { ConfirmDialog } from "@/components/ui/primitives";
+import { ConfirmDialog, Tip } from "@/components/ui/primitives";
 import { Markdown } from "@/components/messages/Markdown";
 import { PayloadViewer } from "@/components/messages/PayloadViewer";
 import { SourceAvatar } from "@/components/common/meta";
@@ -60,10 +60,10 @@ export function MessageDetail({ message: listMessage, onBack, showBack, autoMark
   if (!message) {
     return (
       <div className="flex h-full flex-col items-center justify-center px-6 text-center">
-        <p className="text-base font-medium text-ink">{t("detail.loadFailed")}</p>
+        <p className="text-body-lg font-medium text-on-surface">{t("detail.loadFailed")}</p>
         {showBack && onBack ? (
-          <Button variant="secondary" className="mt-4" onClick={onBack}>
-            <ChevronLeft className="size-4" /> {t("detail.backToInbox")}
+          <Button variant="outlined" className="mt-4" onClick={onBack}>
+            <ChevronLeft className="size-4" aria-hidden="true" /> {t("detail.backToInbox")}
           </Button>
         ) : null}
       </div>
@@ -117,17 +117,17 @@ export function MessageDetail({ message: listMessage, onBack, showBack, autoMark
     );
 
   return (
-    <article className="flex h-full min-w-0 flex-col bg-surface">
-      {/* Mobile full-screen translucent navigation bar (replaces global TopBar + TabBar). */}
+    <article className="flex h-full min-w-0 flex-col overflow-hidden bg-surface md:rounded-2xl md:bg-surface-lowest">
+      {/* Mobile full-screen navigation bar (replaces global TopBar + TabBar). */}
       {showBack && onBack ? (
-        <div className="sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-line/80 bg-surface/85 px-2 pb-1.5 pt-[calc(env(safe-area-inset-top)+6px)] backdrop-blur-xl md:hidden">
+        <div className="sticky top-0 z-20 flex min-h-14 items-center justify-between gap-2 border-b border-outline-variant/60 bg-surface-container px-2 pb-1.5 pt-[calc(env(safe-area-inset-top)+6px)] md:hidden">
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex h-10 items-center gap-0.5 rounded-full pl-1 pr-3 text-base font-medium text-brand hover:bg-hover active:bg-active"
+            className="md-state-layer inline-flex min-h-10 items-center gap-0.5 rounded-full pl-1 pr-3 text-label-lg text-primary"
             aria-label={t("detail.backToInbox")}
           >
-            <ChevronLeft className="size-5" />
+            <ChevronLeft className="size-5" aria-hidden="true" />
             <span>{t("nav.inbox")}</span>
           </button>
           <div className="flex items-center gap-0.5">
@@ -146,12 +146,12 @@ export function MessageDetail({ message: listMessage, onBack, showBack, autoMark
         </div>
       ) : null}
 
-      <header className="border-b border-line px-4 pb-3 pt-3.5 md:px-6 md:pt-5">
+      <header className="border-b border-outline-variant/60 px-4 pb-3 pt-3.5 md:px-6 md:pt-5">
         <div className="flex items-start gap-2.5">
-          <SourceAvatar source={message.source.name} className="mt-0.5 size-9 shrink-0 rounded-xl [&_svg]:size-4" />
-          <div className="min-w-0 flex-1 pt-0.5">
-            <div className="truncate text-base font-semibold text-ink">{message.source.name}</div>
-            <div className="whitespace-nowrap text-xs text-ink-tertiary">
+          <SourceAvatar source={message.source.name} className="mt-0.5 size-10 [&_svg]:size-5" />
+          <div className="min-w-0 flex-1 pt-1">
+            <div className="truncate text-title-md text-on-surface">{message.source.name}</div>
+            <div className="whitespace-nowrap text-xs text-on-surface-variant">
               {formatDateTime(message.created_at, timeFormat)}
             </div>
           </div>
@@ -170,13 +170,13 @@ export function MessageDetail({ message: listMessage, onBack, showBack, autoMark
           </div>
         </div>
 
-        <h1 className="mt-3 text-lg font-bold leading-snug tracking-tight text-ink md:text-xl">
+        <h1 className="mt-3 text-title-lg font-medium leading-snug tracking-tight text-on-surface md:text-headline-sm">
           {message.title}
         </h1>
 
         <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
           <Badge variant={priorityVariant}>{t(PRIORITY_KEY[message.priority])}</Badge>
-          <Badge>{channelName}</Badge>
+          <Badge variant="normal">{channelName}</Badge>
           {isArchived && <Badge variant="neutral">{t("detail.archivedBadge")}</Badge>}
           <button
             type="button"
@@ -186,10 +186,11 @@ export function MessageDetail({ message: listMessage, onBack, showBack, autoMark
                 () => toast(t("toast.copyFailed"), { tone: "error" }),
               );
             }}
-            className="ml-auto inline-flex items-center gap-1 rounded-full border border-line px-2 py-px font-mono text-xs text-ink-tertiary transition-colors hover:border-line-strong hover:text-ink-secondary"
+            className="md-state-layer ml-auto inline-flex min-h-8 items-center gap-1 rounded-full border border-outline-variant px-2.5 font-mono text-xs text-on-surface-variant"
             title={t("detail.copyIdTitle")}
+            aria-label={t("detail.copyIdTitle")}
           >
-            <Copy className="size-3" />
+            <Copy className="size-3" aria-hidden="true" />
             <span className="max-w-[110px] truncate sm:max-w-none">{message.id}</span>
           </button>
         </div>
@@ -261,8 +262,8 @@ function ReplyThread({ messageId }: { messageId: string }) {
   if (total === 0 && !replies.isLoading) return null;
 
   return (
-    <div className="mt-6 border-t border-line pt-4">
-      <h2 className="text-sm font-medium uppercase tracking-wide text-ink-tertiary">
+    <div className="mt-6 border-t border-outline-variant/60 pt-4">
+      <h2 className="text-label-md font-medium uppercase tracking-wide text-on-surface-variant">
         {t("detail.replies")} ({total})
       </h2>
       <ul className="mt-3 space-y-3">
@@ -270,23 +271,27 @@ function ReplyThread({ messageId }: { messageId: string }) {
           <li key={reply.id} className="flex gap-2.5">
             <span
               className={cn(
-                "mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold uppercase",
+                "mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full",
                 reply.author_kind === "agent"
-                  ? "bg-accent/15 text-accent"
-                  : "bg-hover text-ink-secondary",
+                  ? "bg-tertiary-container text-on-tertiary-container"
+                  : "bg-surface-high text-on-surface-variant",
               )}
               title={reply.author_kind === "agent" ? t("detail.replyAgent") : t("detail.replyUser")}
             >
-              {reply.author_kind === "agent" ? <Bot className="size-3.5" /> : <User className="size-3.5" />}
+              {reply.author_kind === "agent" ? (
+                <Bot className="size-4" aria-hidden="true" />
+              ) : (
+                <User className="size-4" aria-hidden="true" />
+              )}
             </span>
             <div className="min-w-0 flex-1">
               <div className="flex items-baseline gap-2">
-                <span className="truncate text-sm font-medium text-ink">{reply.author_label}</span>
-                <span className="whitespace-nowrap text-xs text-ink-tertiary">
+                <span className="truncate text-title-sm text-on-surface">{reply.author_label}</span>
+                <span className="whitespace-nowrap text-xs text-on-surface-variant">
                   {formatDateTime(reply.created_at, timeFormat)}
                 </span>
               </div>
-              <p className="mt-0.5 whitespace-pre-wrap break-words text-base leading-relaxed text-ink-secondary">
+              <p className="mt-0.5 whitespace-pre-wrap break-words text-body-md leading-relaxed text-on-surface-variant">
                 {reply.body}
               </p>
             </div>
@@ -295,9 +300,10 @@ function ReplyThread({ messageId }: { messageId: string }) {
       </ul>
       {replies.hasNextPage && (
         <button
+          type="button"
           onClick={() => void replies.fetchNextPage()}
           disabled={replies.isFetchingNextPage}
-          className="mt-3 text-sm font-medium text-accent hover:underline disabled:opacity-50"
+          className="md-state-layer mt-3 min-h-10 rounded-full px-3 text-label-lg text-primary disabled:opacity-38"
         >
           {t("detail.repliesMore")}
         </button>
@@ -306,7 +312,7 @@ function ReplyThread({ messageId }: { messageId: string }) {
   );
 }
 
-/** Bottom-anchored iOS Messages-style reply input; Enter sends (IME-safe), Shift+Enter inserts newline. */
+/** Bottom-docked MD3 reply input; Enter sends (IME-safe), Shift+Enter inserts newline. */
 function ReplyComposer({ messageId }: { messageId: string }) {
   const t = useT();
   const qc = useQueryClient();
@@ -329,7 +335,7 @@ function ReplyComposer({ messageId }: { messageId: string }) {
     );
   };
   return (
-    <div className="border-t border-line/80 bg-surface/90 px-3 pt-2.5 pb-[calc(env(safe-area-inset-bottom)+10px)] backdrop-blur-xl md:px-6 md:py-3">
+    <div className="border-t border-outline-variant/60 bg-surface px-3 pt-2.5 pb-[calc(env(safe-area-inset-bottom)+10px)] md:bg-surface-lowest md:px-6 md:py-3">
       <div className="flex items-end gap-2">
         <Textarea
           ref={textareaRef}
@@ -348,16 +354,17 @@ function ReplyComposer({ messageId }: { messageId: string }) {
           }}
           placeholder={t("detail.replyPlaceholder")}
           rows={1}
-          className="max-h-40 min-h-10 flex-1 resize-none rounded-2xl bg-bg/70 px-3.5 py-2"
+          className="max-h-40 min-h-11 flex-1 resize-none rounded-[24px] border-transparent bg-surface-high px-4 py-2.5"
         />
         <Button
-          variant="primary"
+          variant="filled"
+          size="icon"
           disabled={!draft.trim() || submit.isPending}
           onClick={send}
-          className="size-10 shrink-0 rounded-full p-0"
+          className="size-10 shrink-0"
           aria-label={t("detail.replySend")}
         >
-          <SendHorizontal className="size-4" />
+          <SendHorizontal className="size-5" aria-hidden="true" />
         </Button>
       </div>
     </div>
@@ -394,30 +401,38 @@ function HeaderActions({
         disabled={updatePending}
         onClick={onToggleRead}
       >
-        {isUnread ? <BellRing className="size-4" /> : <BellOff className="size-4" />}
+        {isUnread ? (
+          <BellRing className="size-5" aria-hidden="true" />
+        ) : (
+          <BellOff className="size-5" aria-hidden="true" />
+        )}
       </IconButton>
       <IconButton
         label={starred ? t("detail.unstar") : t("detail.star")}
         disabled={updatePending}
         onClick={onToggleStar}
-        className={starred ? "text-warning hover:text-warning" : undefined}
+        className={starred ? "text-warning" : undefined}
       >
-        <Star className={cn("size-4", starred && "fill-warning")} />
+        <Star className={cn("size-5", starred && "fill-warning")} aria-hidden="true" />
       </IconButton>
       <IconButton
         label={isArchived ? t("detail.unarchive") : t("detail.archive")}
         disabled={updatePending}
         onClick={onToggleArchive}
       >
-        {isArchived ? <ArchiveRestore className="size-4" /> : <Archive className="size-4" />}
+        {isArchived ? (
+          <ArchiveRestore className="size-5" aria-hidden="true" />
+        ) : (
+          <Archive className="size-5" aria-hidden="true" />
+        )}
       </IconButton>
       <IconButton
         label={t("detail.delete")}
         disabled={removePending}
         onClick={onDelete}
-        className="hover:text-danger"
+        className="hover:text-error"
       >
-        <Trash2 className="size-4" />
+        <Trash2 className="size-5" aria-hidden="true" />
       </IconButton>
     </>
   );
@@ -437,17 +452,19 @@ function IconButton({
   className?: string;
 }) {
   return (
-    <button
-      onClick={onClick}
-      disabled={disabled}
-      title={label}
-      aria-label={label}
-      className={cn(
-        "flex size-11 items-center justify-center rounded-md text-ink-tertiary transition-colors duration-150 hover:bg-hover hover:text-ink active:bg-active disabled:pointer-events-none disabled:opacity-45",
-        className,
-      )}
-    >
-      {children}
-    </button>
+    <Tip content={label}>
+      <button
+        type="button"
+        onClick={onClick}
+        disabled={disabled}
+        aria-label={label}
+        className={cn(
+          "md-state-layer flex size-10 items-center justify-center rounded-full text-on-surface-variant transition-colors disabled:pointer-events-none disabled:opacity-38",
+          className,
+        )}
+      >
+        {children}
+      </button>
+    </Tip>
   );
 }

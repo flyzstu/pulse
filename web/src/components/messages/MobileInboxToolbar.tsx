@@ -3,6 +3,7 @@ import { CheckCheck, SlidersHorizontal, X } from "lucide-react";
 import { useInbox, type InboxView } from "@/stores/inbox";
 import { useMarkAllRead, useStats } from "@/api/hooks";
 import { toast } from "@/stores/toasts";
+import { Chip } from "@/components/ui/badge";
 import { useT, type TKey } from "@/i18n";
 
 const VIEWS: Array<{ id: InboxView; labelKey: TKey }> = [
@@ -12,7 +13,7 @@ const VIEWS: Array<{ id: InboxView; labelKey: TKey }> = [
   { id: "archived", labelKey: "list.title.archived" },
 ];
 
-/** Compact iOS segmented inbox toolbar: view tabs, clear filters, filter entry. */
+/** MD3 inbox toolbar: primary tabs + scrollable filter chip row. */
 export function MobileInboxToolbar({
   filterOpen,
   onFilterOpen,
@@ -50,77 +51,80 @@ export function MobileInboxToolbar({
   };
 
   return (
-    <div className="flex items-center gap-2 border-b border-line/80 bg-surface/85 px-3 py-2 backdrop-blur-xl">
+    <div className="bg-surface">
       <div
-        className="grid min-w-0 flex-1 grid-cols-4 rounded-[10px] bg-surface-muted p-0.5"
+        className="grid grid-cols-4 border-b border-outline-variant/60"
         role="tablist"
+        aria-label={t("nav.inbox")}
       >
-        {VIEWS.map((tab) => (
-          <button
-            key={tab.id}
-            role="tab"
-            aria-selected={view === tab.id}
-            onClick={() => setView(tab.id)}
-            className={cn(
-              "truncate rounded-[8px] px-1.5 py-1.5 text-sm font-medium transition-all duration-150",
-              view === tab.id
-                ? "bg-surface font-semibold text-ink shadow-card"
-                : "text-ink-secondary hover:text-ink",
-            )}
-          >
-            {t(tab.labelKey)}
-            {tab.id === "unread" && unread > 0 ? (
-              <span className="ml-1 tabular-nums text-xs text-ink-tertiary">
-                {unread > 99 ? "99+" : unread}
-              </span>
-            ) : null}
-          </button>
-        ))}
+        {VIEWS.map((tab) => {
+          const active = view === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setView(tab.id)}
+              className={cn(
+                "md-state-layer relative flex min-h-12 min-w-0 items-center justify-center gap-1 px-1 text-title-sm transition-colors",
+                active ? "font-semibold text-primary" : "text-on-surface-variant",
+              )}
+            >
+              <span className="truncate">{t(tab.labelKey)}</span>
+              {tab.id === "unread" && unread > 0 ? (
+                <span
+                  className={cn(
+                    "shrink-0 text-label-sm tabular-nums",
+                    active ? "text-primary" : "text-on-surface-variant/80",
+                  )}
+                >
+                  {unread > 99 ? "99+" : unread}
+                </span>
+              ) : null}
+              {active && (
+                <span className="absolute inset-x-2 bottom-0 h-[3px] rounded-t-[3px] bg-primary" aria-hidden="true" />
+              )}
+            </button>
+          );
+        })}
       </div>
 
-      {filtersActive ? (
-        <button
-          onClick={() => {
-            useInbox.getState().clearFilters();
-            useInbox.getState().setSearch("");
-          }}
-          className="flex h-8 shrink-0 items-center gap-1 rounded-lg bg-brand-soft px-2 text-xs font-medium text-brand"
-          aria-label={t("filter.clear")}
+      <div className="flex items-center gap-2 overflow-x-auto px-3 py-2 [scrollbar-width:none]">
+        <Chip
+          selected={filterOpen || filterDotActive}
+          onClick={onFilterOpen}
+          aria-expanded={filterOpen}
+          leadingIcon={<SlidersHorizontal className="size-3.5" aria-hidden="true" />}
+          className="min-h-11 shrink-0 px-3.5"
         >
-          <X className="size-3.5" />
-          {t("mobile.clear")}
-        </button>
-      ) : null}
+          {t("mobile.filterAria")}
+        </Chip>
 
-      {view === "unread" && unread > 0 ? (
-        <button
-          type="button"
-          onClick={handleMarkAllRead}
-          disabled={markAllRead.isPending}
-          className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-surface-muted text-ink-secondary transition-colors hover:text-ink active:bg-active disabled:opacity-50"
-          aria-label={t("list.markAllRead")}
-          title={t("list.markAllRead")}
-        >
-          <CheckCheck className="size-4" />
-        </button>
-      ) : null}
-
-      <button
-        onClick={onFilterOpen}
-        className={cn(
-          "relative flex size-8 shrink-0 items-center justify-center rounded-lg transition-colors",
-          filterOpen || filterDotActive
-            ? "bg-brand-soft text-brand"
-            : "bg-surface-muted text-ink-secondary hover:text-ink",
-        )}
-        aria-label={t("mobile.filterAria")}
-        aria-expanded={filterOpen}
-      >
-        <SlidersHorizontal className="size-4" />
-        {filterDotActive ? (
-          <span className="absolute right-1 top-1 size-1.5 rounded-full bg-brand" />
+        {view === "unread" && unread > 0 ? (
+          <Chip
+            onClick={handleMarkAllRead}
+            disabled={markAllRead.isPending}
+            leadingIcon={<CheckCheck className="size-3.5" aria-hidden="true" />}
+            className="min-h-11 shrink-0 px-3.5 disabled:pointer-events-none disabled:opacity-38"
+          >
+            {t("list.markAllRead")}
+          </Chip>
         ) : null}
-      </button>
+
+        {filtersActive ? (
+          <Chip
+            onClick={() => {
+              useInbox.getState().clearFilters();
+              useInbox.getState().setSearch("");
+            }}
+            leadingIcon={<X className="size-3.5" aria-hidden="true" />}
+            className="min-h-11 shrink-0 px-3.5"
+          >
+            {t("mobile.clear")}
+          </Chip>
+        ) : null}
+      </div>
     </div>
   );
 }

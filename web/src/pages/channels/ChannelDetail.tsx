@@ -125,46 +125,47 @@ export function ChannelDetail({
           <div className="max-h-[75vh] space-y-4 overflow-y-auto pr-1">
             <div className="flex flex-wrap items-center gap-2">
               {channel.description && (
-                <p className="w-full text-sm text-ink-secondary">{channel.description}</p>
+                <p className="w-full text-body-md text-on-surface-variant">{channel.description}</p>
               )}
               <Badge variant={channel.push_enabled ? "success" : "neutral"}>
                 {channel.push_enabled ? t("ch.pushOn") : t("ch.pushOff")}
               </Badge>
               <Badge>{channel.push_scope === "all" ? t("ch.pushScopeAll") : t("ch.pushScopeSelected")}</Badge>
-              <Button variant="ghost" size="sm" onClick={() => setEditingChannel(true)}>
-                <Pencil className="size-3.5" /> {t("common.edit")}
+              <Button variant="text" size="sm" onClick={() => setEditingChannel(true)}>
+                <Pencil className="size-4" aria-hidden="true" /> {t("common.edit")}
               </Button>
             </div>
 
             <SectionCard
               title={t("ch.destinations")}
               action={
-                <Button variant="ghost" size="sm" onClick={() => setDestDraft(emptyDestination("bark"))}>
-                  <Plus className="size-3.5" /> {t("common.add")}
+                <Button variant="tonal" size="sm" onClick={() => setDestDraft(emptyDestination("bark"))}>
+                  <Plus className="size-4" aria-hidden="true" /> {t("common.add")}
                 </Button>
               }
             >
               {destinations.isLoading ? (
                 <Spinner />
               ) : (destinations.data ?? []).length === 0 ? (
-                <p className="py-2 text-sm text-ink-tertiary">{t("ch.destinationsEmpty")}</p>
+                <p className="py-2 text-body-md text-on-surface-variant">{t("ch.destinationsEmpty")}</p>
               ) : (
-                <ul className="divide-y divide-line/70">
+                <ul className="divide-y divide-outline-variant/60">
                   {(destinations.data ?? []).map((destination) => (
                     <li key={destination.id} className="flex flex-wrap items-center gap-2 py-2.5">
                       <Badge variant={destination.enabled ? "brand" : "neutral"}>
                         {t(`dest.type.${destination.type}` as never)}
                       </Badge>
-                      <span className="min-w-0 flex-1 truncate text-base font-medium text-ink">
+                      <span className="min-w-0 flex-1 truncate text-title-sm text-on-surface">
                         {destination.name}
                       </span>
-                      <span className="text-xs text-ink-tertiary">
+                      <span className="text-label-md text-on-surface-variant">
                         {t("ch.destMinPriorityShort", { p: t(`priority.${destination.min_priority}` as never) })}
                       </span>
                       <Button
-                        variant="ghost"
-                        size="sm"
+                        variant="text"
+                        size="icon"
                         disabled={testingId === destination.id}
+                        aria-label={t("dev.test")}
                         onClick={() => {
                           if (!channelId) return;
                           setTestingId(destination.id);
@@ -178,22 +179,24 @@ export function ChannelDetail({
                           );
                         }}
                       >
-                        <Send className="size-3.5" />
+                        <Send className="size-4" aria-hidden="true" />
                       </Button>
                       <Button
-                        variant="ghost"
-                        size="sm"
+                        variant="text"
+                        size="icon"
+                        aria-label={t("common.edit")}
                         onClick={() => setDestDraft(draftFromDestination(destination))}
                       >
-                        <Pencil className="size-3.5" />
+                        <Pencil className="size-4" aria-hidden="true" />
                       </Button>
                       <Button
-                        variant="ghost"
-                        size="sm"
-                        className="hover:text-danger"
+                        variant="text"
+                        size="icon"
+                        className="text-error"
+                        aria-label={t("common.delete")}
                         onClick={() => setDeletingDestination(destination)}
                       >
-                        <Trash2 className="size-3.5" />
+                        <Trash2 className="size-4" aria-hidden="true" />
                       </Button>
                     </li>
                   ))}
@@ -202,7 +205,7 @@ export function ChannelDetail({
             </SectionCard>
 
             <SectionCard title={t("ch.push")}>
-              <div className="space-y-2 text-sm text-ink-secondary">
+              <div className="space-y-2 text-body-md text-on-surface-variant">
                 <div className="flex items-center gap-2">
                   <span>{t("ch.pushEnabled")}</span>
                   <Badge variant={channel.push_enabled ? "success" : "neutral"}>
@@ -230,45 +233,49 @@ export function ChannelDetail({
                       placeholder={t("ch.tokenLabelPh")}
                     />
                   </Field>
-                  <Button variant="primary" size="sm" onClick={issueToken} disabled={createToken.isPending}>
-                    <KeyRound className="size-3.5" /> {t("ch.addToken")}
+                  <Button variant="filled" size="sm" onClick={issueToken} disabled={createToken.isPending}>
+                    <KeyRound className="size-4" aria-hidden="true" /> {t("ch.addToken")}
                   </Button>
                 </div>
                 {tokens.isLoading ? (
                   <Spinner />
                 ) : (tokens.data ?? []).length === 0 ? (
-                  <p className="text-sm text-ink-tertiary">{t("ch.tokensEmpty")}</p>
+                  <p className="text-body-md text-on-surface-variant">{t("ch.tokensEmpty")}</p>
                 ) : (
-                  <ul className="divide-y divide-line/70">
+                  <ul className="divide-y divide-outline-variant/60">
                     {(tokens.data ?? []).map((token) => (
                       <li key={token.id} className="flex flex-wrap items-center gap-2 py-2.5">
-                        <span className="min-w-0 flex-1 truncate text-base font-medium text-ink">
+                        <span className="min-w-0 flex-1 truncate text-title-sm text-on-surface">
                           {token.label}
                         </span>
-                        <code className="text-xs text-ink-tertiary">{token.key_prefix}…</code>
+                        <code className="rounded-md bg-surface-highest px-1.5 py-0.5 font-mono text-label-md text-on-surface-variant">
+                          {token.key_prefix}…
+                        </code>
                         {token.revoked_at ? (
                           <Badge variant="neutral">{t("ch.tokenRevoked")}</Badge>
                         ) : (
                           <>
-                            <span className="text-xs text-ink-tertiary">
+                            <span className="text-label-md text-on-surface-variant">
                               {token.last_used_at
                                 ? t("ch.tokenLastUsed", { s: new Date(token.last_used_at).toLocaleDateString() })
                                 : t("ch.tokenNeverUsed")}
                             </span>
                             <Button
-                              variant="ghost"
-                              size="sm"
+                              variant="text"
+                              size="icon"
+                              aria-label={t("ch.tokenRotateTitle")}
                               onClick={() => setTokenAction({ kind: "rotate", token })}
                             >
-                              <RefreshCw className="size-3.5" />
+                              <RefreshCw className="size-4" aria-hidden="true" />
                             </Button>
                             <Button
-                              variant="ghost"
-                              size="sm"
-                              className="hover:text-danger"
+                              variant="text"
+                              size="icon"
+                              className="text-error"
+                              aria-label={t("ch.tokenRevokeTitle")}
                               onClick={() => setTokenAction({ kind: "revoke", token })}
                             >
-                              <Trash2 className="size-3.5" />
+                              <Trash2 className="size-4" aria-hidden="true" />
                             </Button>
                           </>
                         )}
@@ -344,23 +351,24 @@ function TokenReveal({ token, onClose }: { token: CreatedChannelToken | null; on
   return (
     <Modal open={!!token} onOpenChange={(v) => (v ? undefined : onClose())} title={t("ch.tokenKeyOnce")}>
       <div className="space-y-3">
-        <p className="text-sm text-ink-secondary">{t("ch.tokenKeyOnceDesc")}</p>
-        <div className="flex items-center gap-2 rounded-lg border border-line bg-surface-muted p-2">
-          <code className="min-w-0 flex-1 break-all text-sm text-ink">{token?.key}</code>
+        <p className="text-body-md text-on-surface-variant">{t("ch.tokenKeyOnceDesc")}</p>
+        <div className="flex items-center gap-2 rounded-xl bg-surface-highest p-3">
+          <code className="min-w-0 flex-1 break-all font-mono text-body-md text-on-surface">{token?.key}</code>
           <Button
-            variant="ghost"
-            size="iconSm"
+            variant="tonal"
+            size="icon"
+            aria-label={t("common.copy")}
             onClick={() => {
               if (!token) return;
               void navigator.clipboard?.writeText(token.key);
               toast(t("common.copied"));
             }}
           >
-            <Copy className="size-3.5" />
+            <Copy className="size-4" aria-hidden="true" />
           </Button>
         </div>
         <div className="flex justify-end">
-          <Button variant="primary" onClick={onClose}>
+          <Button variant="filled" onClick={onClose}>
             {t("common.close")}
           </Button>
         </div>

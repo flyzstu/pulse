@@ -20,7 +20,7 @@ import { useSession } from "@/stores/session";
 import { useUi } from "@/stores/ui";
 import { useT } from "@/i18n";
 import { PulseLogo } from "@/components/navigation/PulseLogo";
-import { ConfirmDialog } from "@/components/ui/primitives";
+import { ConfirmDialog, Tip } from "@/components/ui/primitives";
 
 interface NavItem {
   to: string;
@@ -29,7 +29,7 @@ interface NavItem {
   badge?: number;
 }
 
-export function Sidebar({ collapsed }: { collapsed: boolean }) {
+export function Sidebar({ collapsed, canToggle = true }: { collapsed: boolean; canToggle?: boolean }) {
   const t = useT();
   const toggle = useUi();
   const stats = useStats();
@@ -54,75 +54,75 @@ export function Sidebar({ collapsed }: { collapsed: boolean }) {
 
   const isActive = (to: string) => {
     const [path, query] = to.split("?");
-    if (location.pathname !== path) return false;
     if (path === "/inbox") {
+      if (location.pathname !== "/inbox" && !location.pathname.startsWith("/inbox/")) return false;
       // The Inbox entry is active only when no special view is selected —
       // ?view=starred / ?view=archived highlight their own entries instead.
       const params = new URLSearchParams(location.search);
       const view = params.get("view");
-      if (view === "starred" || view === "archived") return !query;
-      return !query || params.get("view") === new URLSearchParams(query).get("view");
+      if (!query) return view !== "starred" && view !== "archived";
+      return view === new URLSearchParams(query).get("view");
     }
+    if (location.pathname !== path) return false;
     if (!query) return true;
     return location.search.includes(query);
   };
 
+  const collapseLabel = collapsed ? t("conn.expandSidebar") : t("conn.collapseSidebar");
+
   return (
     <aside
       className={cn(
-        "relative flex h-full shrink-0 flex-col border-r border-line bg-surface transition-[width] duration-200",
-        collapsed ? "w-[64px]" : "w-[220px]",
+        "flex h-full shrink-0 flex-col bg-surface-low transition-[width] duration-200 motion-reduce:transition-none",
+        collapsed ? "w-20" : "w-64",
       )}
     >
-      <div className={cn("flex items-center gap-2.5 px-4 pb-2 pt-5", collapsed && "justify-center px-0")}>
-        <PulseLogo className="size-7 shrink-0" />
-        {!collapsed && (
-          <div className="min-w-0">
-            <div className="text-lg font-semibold leading-tight text-ink">Pulse</div>
-            <div className="text-xs leading-tight text-ink-tertiary">{t("brand.tagline")}</div>
-          </div>
+      <div className={cn("flex pb-2 pt-4", collapsed ? "flex-col items-center gap-1 px-2" : "items-center gap-2 px-4")}>
+        <div className={cn("flex min-w-0 items-center gap-2.5", collapsed ? "justify-center" : "flex-1")}>
+          <PulseLogo className="size-7 shrink-0" />
+          {!collapsed && (
+            <div className="min-w-0">
+              <div className="truncate text-title-md text-on-surface">Pulse</div>
+              <div className="truncate text-label-md text-on-surface-variant">{t("brand.tagline")}</div>
+            </div>
+          )}
+        </div>
+        {canToggle && (
+          <Tip content={collapseLabel}>
+            <button
+              type="button"
+              onClick={toggle.toggleSidebar}
+              className="md-state-layer flex size-10 shrink-0 items-center justify-center rounded-full text-on-surface-variant"
+              aria-label={collapseLabel}
+            >
+              {collapsed ? (
+                <PanelLeftOpen className="size-5" aria-hidden="true" />
+              ) : (
+                <PanelLeftClose className="size-5" aria-hidden="true" />
+              )}
+            </button>
+          </Tip>
         )}
       </div>
 
-      <nav className="mt-2 flex-1 overflow-y-auto px-2 pb-2">
+      <nav className={cn("flex-1 overflow-y-auto pb-2", collapsed ? "mt-1 px-1" : "mt-2 px-3")}>
         <NavGroup items={inbox} collapsed={collapsed} isActive={isActive} />
-        <div className="mx-2.5 my-2 border-t border-line" />
+        <div className="mx-3 my-2 h-px bg-outline-variant/60" aria-hidden="true" />
         <NavGroup items={sections} collapsed={collapsed} isActive={isActive} />
       </nav>
 
-      <div className={cn("flex items-center gap-2 border-t border-line px-3 py-3", collapsed && "flex-col")}>
-        <ConnectionDot status={status} />
-        {!collapsed && (
-          <div className="min-w-0 flex-1">
-            <div className="text-sm font-medium text-ink-secondary">
-              {status === "connected"
-                ? t("conn.live")
-                : status === "connecting"
-                  ? t("conn.connecting")
-                  : t("conn.offline")}
-            </div>
-            {unread > 0 && <div className="text-xs text-ink-tertiary">{t("conn.unreadCount", { n: unread })}</div>}
-          </div>
-        )}
-        <button
-          onClick={() => setConfirmLogout(true)}
-          className="rounded-md p-1.5 text-ink-tertiary hover:bg-hover hover:text-danger"
-          aria-label={t("nav.logout")}
-          title={t("nav.logout")}
-        >
-          <LogOut className="size-4" />
-        </button>
-        <button
-          onClick={toggle.toggleSidebar}
-          className={cn(
-            "rounded-md p-1.5 text-ink-tertiary hover:bg-hover hover:text-ink",
-            collapsed && "absolute -right-3 top-[68px] z-10 border border-line bg-surface-raised shadow-card",
-          )}
-          aria-label={collapsed ? t("conn.expandSidebar") : t("conn.collapseSidebar")}
-          title={collapsed ? t("conn.expandSidebar") : t("conn.collapseSidebar")}
-        >
-          {collapsed ? <PanelLeftOpen className="size-4" /> : <PanelLeftClose className="size-4" />}
-        </button>
+      <div className={cn("flex gap-2 py-3", collapsed ? "flex-col items-center px-2" : "items-center px-3")}>
+        <StatusPill status={status} collapsed={collapsed} />
+        <Tip content={t("nav.logout")}>
+          <button
+            type="button"
+            onClick={() => setConfirmLogout(true)}
+            className="md-state-layer flex size-10 shrink-0 items-center justify-center rounded-full text-on-surface-variant hover:text-error"
+            aria-label={t("nav.logout")}
+          >
+            <LogOut className="size-5" aria-hidden="true" />
+          </button>
+        </Tip>
       </div>
 
       <ConfirmDialog
@@ -153,35 +153,60 @@ function NavGroup({
   isActive: (to: string) => boolean;
 }) {
   return (
-    <ul className="space-y-0.5">
+    <ul className="space-y-1">
       {items.map((item) => {
         const active = isActive(item.to);
+        const badge = item.badge !== undefined && item.badge > 0 ? (item.badge > 99 ? "99+" : item.badge) : null;
+
+        if (collapsed) {
+          return (
+            <li key={item.to}>
+              <NavLink
+                to={item.to}
+                title={item.label}
+                className={cn(
+                  "group flex min-h-[56px] flex-col items-center justify-center gap-1 px-0.5 py-1 text-label-md transition-colors duration-150",
+                  active ? "text-on-secondary-container" : "text-on-surface-variant hover:text-on-surface",
+                )}
+                aria-current={active ? "page" : undefined}
+              >
+                <span
+                  className={cn(
+                    "md-state-layer relative flex h-8 w-14 shrink-0 items-center justify-center rounded-full transition-colors duration-200 motion-reduce:transition-none",
+                    active ? "bg-secondary-container text-on-secondary-container" : "text-on-surface-variant",
+                  )}
+                >
+                  <item.icon className="size-5" aria-hidden="true" />
+                  {badge !== null && (
+                    <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-label-sm leading-none text-on-primary tabular-nums">
+                      {badge}
+                    </span>
+                  )}
+                </span>
+                <span className="max-w-full truncate">{item.label}</span>
+              </NavLink>
+            </li>
+          );
+        }
+
         return (
           <li key={item.to}>
             <NavLink
               to={item.to}
-              title={collapsed ? item.label : undefined}
               className={cn(
-                "group flex h-8 items-center gap-2.5 rounded-md px-2.5 text-base font-medium transition-colors duration-150",
-                collapsed && "justify-center px-0",
-                active ? "bg-brand-soft text-brand" : "text-ink-secondary hover:bg-hover hover:text-ink",
+                "md-state-layer flex min-h-11 items-center gap-3 rounded-full px-4 text-label-lg transition-colors duration-150",
+                active
+                  ? "bg-secondary-container font-semibold text-on-secondary-container"
+                  : "text-on-surface-variant hover:text-on-surface",
               )}
               aria-current={active ? "page" : undefined}
             >
-              <item.icon className="size-4 shrink-0" />
-              {!collapsed && <span className="flex-1 truncate">{item.label}</span>}
-              {!collapsed && item.badge !== undefined && item.badge > 0 && (
-                <span
-                  className={cn(
-                    "min-w-5 rounded-full px-1.5 text-center text-xs font-semibold tabular-nums",
-                    active ? "bg-brand text-white" : "bg-surface-muted text-ink-secondary",
-                  )}
-                >
-                  {item.badge}
+              <item.icon className="size-5 shrink-0" aria-hidden="true" />
+              <span className="flex-1 truncate">{item.label}</span>
+              {badge !== null && (
+                <span className="min-w-5 rounded-full bg-primary px-1.5 text-center text-label-md leading-5 text-on-primary tabular-nums">
+                  {badge}
                 </span>
-              )}
-              {collapsed && item.badge !== undefined && item.badge > 0 && (
-                <span className="absolute ml-5 mt-[-14px] size-1.5 rounded-full bg-brand" aria-hidden />
               )}
             </NavLink>
           </li>
@@ -191,9 +216,40 @@ function NavGroup({
   );
 }
 
+function StatusPill({ status, collapsed }: { status: string; collapsed: boolean }) {
+  const t = useT();
+  const label =
+    status === "connected" ? t("conn.live") : status === "connecting" ? t("conn.connecting") : t("conn.offline");
+  const tone =
+    status === "connected"
+      ? "bg-success-container text-on-success-container"
+      : status === "connecting"
+        ? "bg-warning-container text-on-warning-container"
+        : "bg-error-container text-on-error-container";
+
+  if (collapsed) {
+    return (
+      <Tip content={label}>
+        <span role="status" aria-label={label} className={cn("flex size-10 items-center justify-center rounded-full", tone)}>
+          <span className="size-2 rounded-full bg-current" aria-hidden="true" />
+        </span>
+      </Tip>
+    );
+  }
+
+  return (
+    <span
+      role="status"
+      className={cn("inline-flex min-h-8 min-w-0 flex-1 items-center gap-2 rounded-full px-3 text-label-md", tone)}
+    >
+      <span className="size-2 shrink-0 rounded-full bg-current" aria-hidden="true" />
+      <span className="truncate">{label}</span>
+    </span>
+  );
+}
+
 export function ConnectionDot({ status }: { status: string }) {
-  const color =
-    status === "connected" ? "bg-success" : status === "connecting" ? "bg-warning" : "bg-danger";
+  const color = status === "connected" ? "bg-success" : status === "connecting" ? "bg-warning" : "bg-error";
   return (
     <span className="relative flex size-2 shrink-0">
       {status === "connected" && (

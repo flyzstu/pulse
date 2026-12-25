@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "react-router";
-import { MessagesSquare, Pencil, Tags, Trash2 } from "lucide-react";
+import { MessagesSquare, Pencil, Plus, Tags, Trash2 } from "lucide-react";
 import { PageHeader, PageBody } from "@/components/layout/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -39,8 +39,13 @@ export function ChannelsPage() {
         title={t("ch.title")}
         description={t("ch.subtitle")}
         action={
-          <Button variant="primary" size="sm" onClick={() => setCreating(true)}>
-            {t("ch.add")}
+          <Button
+            variant="filled"
+            size="sm"
+            className="hidden md:inline-flex"
+            onClick={() => setCreating(true)}
+          >
+            <Plus className="size-4" aria-hidden="true" /> {t("ch.add")}
           </Button>
         }
       />
@@ -54,59 +59,76 @@ export function ChannelsPage() {
       ) : (channels.data ?? []).length === 0 ? (
         <EmptyState icon={<Tags />} title={t("ch.none")} description={t("ch.noneDesc")} />
       ) : (
-        <div className="mt-4 overflow-hidden rounded-2xl border border-line/80 bg-surface shadow-card">
-          <ul className="divide-y divide-line/80">
-            {(channels.data ?? []).map((channel) => (
-              <li key={channel.id} className="px-4 py-3.5 transition-colors hover:bg-hover/60">
-                <div className="flex items-start gap-3">
-                  <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-sm font-bold text-brand">
-                    #
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="truncate text-base font-semibold text-ink">{channel.name}</span>
-                      <Badge variant={channel.push_enabled ? "success" : "neutral"}>
-                        {channel.push_enabled ? t("ch.pushOn") : t("ch.pushOff")}
-                      </Badge>
-                      <span className="ml-auto shrink-0 text-xs tabular-nums text-ink-tertiary">
-                        {timeAgo(channel.created_at)}
-                      </span>
-                    </div>
-                    <p className="mt-0.5 truncate text-xs text-ink-tertiary">
-                      {channel.slug} · {t("ch.tokenCount", { n: channel.token_count ?? 0 })} ·{" "}
-                      {t("ch.destCount", { n: channel.destination_count ?? 0 })} ·{" "}
+        <div className="mt-4 space-y-3">
+          {(channels.data ?? []).map((channel) => (
+            <article key={channel.id} className="rounded-2xl bg-surface-low p-4">
+              <div className="flex items-start gap-3">
+                <span
+                  className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary-container text-title-md text-on-primary-container"
+                  aria-hidden="true"
+                >
+                  #
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="truncate text-title-md text-on-surface">{channel.name}</span>
+                    <Badge variant={channel.push_enabled ? "success" : "neutral"}>
+                      {channel.push_enabled ? t("ch.pushOn") : t("ch.pushOff")}
+                    </Badge>
+                    <span className="ml-auto shrink-0 text-label-md tabular-nums text-on-surface-variant">
+                      {timeAgo(channel.created_at)}
+                    </span>
+                  </div>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-label-md text-on-surface-variant">
+                    <Badge variant="neutral">{channel.slug}</Badge>
+                    <Badge variant="neutral">{t("ch.tokenCount", { n: channel.token_count ?? 0 })}</Badge>
+                    <Badge variant="neutral">
+                      {t("ch.destCount", { n: channel.destination_count ?? 0 })}
+                    </Badge>
+                    <Badge variant="neutral">
                       {channel.push_scope === "all" ? t("ch.pushScopeAll") : t("ch.pushScopeSelected")}
-                    </p>
-                    {channel.description && (
-                      <p className="mt-1 text-sm text-ink-secondary">{channel.description}</p>
-                    )}
-                    <div className="mt-2.5 flex flex-wrap items-center gap-1">
-                      <Button variant="ghost" size="sm" onClick={() => setDetailId(channel.id)}>
-                        <Pencil className="size-3.5" /> {t("common.manage")}
-                      </Button>
-                      <Button variant="ghost" size="sm" onClick={() => viewMessages(channel.slug)}>
-                        <MessagesSquare className="size-3.5" /> {t("ch.viewMessages")}
-                      </Button>
-                      <Button variant="ghost" size="sm" onClick={() => setEditing(channel)}>
-                        {t("common.edit")}
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="ml-auto hover:text-danger"
-                        onClick={() => setDeleting(channel)}
-                        aria-label={t("ch.deleteConfirm")}
-                      >
-                        <Trash2 className="size-3.5" />
-                      </Button>
-                    </div>
+                    </Badge>
+                  </div>
+                  {channel.description && (
+                    <p className="mt-1.5 text-body-md text-on-surface-variant">{channel.description}</p>
+                  )}
+                  <div className="mt-3 flex flex-wrap items-center gap-1">
+                    <Button variant="tonal" size="sm" onClick={() => setDetailId(channel.id)}>
+                      <Pencil className="size-3.5" aria-hidden="true" /> {t("common.manage")}
+                    </Button>
+                    <Button variant="text" size="sm" onClick={() => viewMessages(channel.slug)}>
+                      <MessagesSquare className="size-3.5" aria-hidden="true" /> {t("ch.viewMessages")}
+                    </Button>
+                    <Button variant="text" size="sm" onClick={() => setEditing(channel)}>
+                      {t("common.edit")}
+                    </Button>
+                    <Button
+                      variant="text"
+                      size="icon"
+                      className="ml-auto text-error"
+                      onClick={() => setDeleting(channel)}
+                      aria-label={t("ch.deleteConfirm")}
+                    >
+                      <Trash2 className="size-4" aria-hidden="true" />
+                    </Button>
                   </div>
                 </div>
-              </li>
-            ))}
-          </ul>
+              </div>
+            </article>
+          ))}
         </div>
       )}
+
+      <div className="h-16 md:hidden" aria-hidden="true" />
+
+      <Button
+        variant="fab"
+        size="fab"
+        className="fixed bottom-[calc(76px+env(safe-area-inset-bottom))] right-4 z-20 md:hidden"
+        onClick={() => setCreating(true)}
+      >
+        <Plus className="size-5" aria-hidden="true" /> {t("ch.add")}
+      </Button>
 
       <ChannelForm
         key={creating ? "channel-create" : "channel-create-idle"}

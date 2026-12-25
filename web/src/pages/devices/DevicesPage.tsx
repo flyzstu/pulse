@@ -73,7 +73,11 @@ export function DevicesPage() {
       <PageHeader title={t("dev.title")} description={t("dev.desc")} />
 
       {current && (
-        <SectionCard title={t("dev.thisDevice")} className="mt-4" action={<Badge variant="brand">{t("dev.you")}</Badge>}>
+        <section className="mt-4 rounded-2xl border border-primary/20 bg-primary-container/35 p-5">
+          <div className="mb-2 flex items-center justify-between gap-3">
+            <h2 className="text-title-md text-on-surface">{t("dev.thisDevice")}</h2>
+            <Badge variant="brand">{t("dev.you")}</Badge>
+          </div>
           <DeviceRow
             device={current}
             subscriptionCount={subsFor(current.id).length}
@@ -82,18 +86,18 @@ export function DevicesPage() {
             onEdit={() => setEditingDevice(current)}
             onRevoke={() => setRevoking(current)}
           />
-        </SectionCard>
+        </section>
       )}
 
       <SectionCard title={t("dev.others", { n: others.length })} className="mt-3">
         {devices.isLoading ? (
-          <p className="py-6 text-center text-base text-ink-tertiary">{t("list.loadingMore")}</p>
+          <p className="py-6 text-center text-body-md text-on-surface-variant">{t("list.loadingMore")}</p>
         ) : devices.isError ? (
           <EmptyState icon={<MonitorSmartphone />} title={t("list.loadFailed")} />
         ) : others.length === 0 ? (
           <EmptyState icon={<MonitorSmartphone />} title={t("dev.noOthers")} description={t("dev.noOthersDesc")} />
         ) : (
-          <ul className="divide-y divide-line/70">
+          <ul className="divide-y divide-outline-variant/60">
             {others.map((d) => (
               <li key={d.id}>
                 <DeviceRow
@@ -156,13 +160,13 @@ function DeviceRow({
   const Icon = PLATFORM_ICON[device.platform] ?? MonitorSmartphone;
 
   return (
-    <div className="flex flex-wrap items-center gap-3 py-3">
-      <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-line bg-surface-muted text-ink-secondary">
-        <Icon className="size-4" />
+    <div className="flex items-center gap-3 py-3">
+      <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-surface-high text-on-surface-variant">
+        <Icon className="size-5" aria-hidden="true" />
       </span>
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="truncate text-base font-semibold text-ink">{device.name}</span>
+          <span className="truncate text-title-md text-on-surface">{device.name}</span>
           {device.fcm_enabled && (
             <Badge variant="success">{t("dev.badgeFcm")}</Badge>
           )}
@@ -172,7 +176,7 @@ function DeviceRow({
             !device.fcm_enabled && <Badge variant="neutral">{t("dev.badgeNone")}</Badge>
           )}
         </div>
-        <div className="mt-0.5 truncate text-xs text-ink-tertiary">
+        <div className="mt-0.5 truncate text-label-md text-on-surface-variant">
           <span className="font-mono">{device.identifier}</span>
           {" · "}
           {t(`dev.platform.${device.platform}` as never)}
@@ -182,17 +186,35 @@ function DeviceRow({
           {t("dev.lastSeen", { s: device.last_seen_at ? timeAgo(device.last_seen_at) : t("common.never") })}
         </div>
       </div>
-      <div className="flex items-center gap-1">
-        <Button variant="ghost" size="sm" onClick={onTest} disabled={isTesting} title={t("dev.test")}>
-          <Send className="size-3.5" />
-          <span className="hidden sm:inline">{t("dev.test")}</span>
+      <div className="flex shrink-0 items-center gap-0.5">
+        <Button
+          variant="text"
+          size="icon"
+          onClick={onTest}
+          disabled={isTesting}
+          title={t("dev.test")}
+          aria-label={t("dev.test")}
+        >
+          <Send className="size-4" aria-hidden="true" />
         </Button>
-        <Button variant="ghost" size="sm" onClick={onEdit} title={t("common.edit")}>
-          <Pencil className="size-3.5" />
-          <span className="hidden sm:inline">{t("common.edit")}</span>
+        <Button
+          variant="text"
+          size="icon"
+          onClick={onEdit}
+          title={t("common.edit")}
+          aria-label={t("common.edit")}
+        >
+          <Pencil className="size-4" aria-hidden="true" />
         </Button>
-        <Button variant="ghost" size="sm" className="hover:text-danger" onClick={onRevoke} title={t("dev.revoke")}>
-          <Trash2 className="size-3.5" />
+        <Button
+          variant="text"
+          size="icon"
+          className="text-error"
+          onClick={onRevoke}
+          title={t("dev.revoke")}
+          aria-label={t("dev.revoke")}
+        >
+          <Trash2 className="size-4" aria-hidden="true" />
         </Button>
       </div>
     </div>
@@ -263,10 +285,10 @@ function DeviceEditModal({
         </Field>
 
         <div className="flex justify-end gap-2 pt-2">
-          <Button type="button" variant="subtle" onClick={() => onOpenChange(false)}>
+          <Button type="button" variant="tonal" onClick={() => onOpenChange(false)}>
             {t("common.cancel")}
           </Button>
-          <Button type="submit" variant="primary" disabled={updateDevice.isPending}>
+          <Button type="submit" variant="filled" disabled={updateDevice.isPending}>
             {t("common.save")}
           </Button>
         </div>

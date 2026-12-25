@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { Outlet, useLocation } from "react-router";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { MobileTopBar } from "@/components/layout/MobileTopBar";
@@ -19,6 +19,8 @@ export function AppShell() {
   const collapsedPref = useUi((s) => s.sidebarCollapsed);
   const collapsed = mode === "tablet" ? true : collapsedPref;
   const [searchOpen, setSearchOpen] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+  const mainRef = useRef<HTMLElement>(null);
   const location = useLocation();
   const onInbox = location.pathname.startsWith("/inbox");
   const isMobileDetail = mode === "mobile" && /^\/inbox\/[^/]+/.test(location.pathname);
@@ -29,25 +31,46 @@ export function AppShell() {
     document.title = unread > 0 ? `Pulse (${unread})` : "Pulse";
   }, [unread]);
 
+  // Mobile scroll-under: capture scrolls from <main> and any inner list scroller,
+  // including the inbox list whose <main> itself does not scroll.
+  useEffect(() => {
+    const el = mainRef.current;
+    if (!el || mode !== "mobile") {
+      setScrolled(false);
+      return;
+    }
+    setScrolled(false);
+    const handleScroll = (event: Event) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      if (target.scrollHeight <= target.clientHeight) return;
+      setScrolled(target.scrollTop > 4);
+    };
+    el.addEventListener("scroll", handleScroll, true);
+    return () => el.removeEventListener("scroll", handleScroll, true);
+  }, [mode, location.pathname]);
+
   return (
-    <div className="flex h-dvh overflow-hidden bg-bg">
-      {mode !== "mobile" && <Sidebar collapsed={collapsed} />}
+    <div className="flex h-dvh overflow-hidden bg-surface text-on-surface">
+      {mode !== "mobile" && <Sidebar collapsed={collapsed} canToggle={mode === "desktop"} />}
 
       <div className="flex min-w-0 flex-1 flex-col">
         {mode === "mobile" && !isMobileDetail && (
           <MobileTopBar
             pathname={location.pathname}
+            scrolled={scrolled}
             onOpenSearch={onInbox ? () => setSearchOpen(true) : undefined}
           />
         )}
 
         <main
+          ref={mainRef}
           className={cn(
-            "min-h-0 flex-1 md:pb-0",
+            "min-h-0 flex-1",
             isMobileDetail
               ? "overflow-hidden pb-0"
               : cn(
-                  "pb-[calc(82px+env(safe-area-inset-bottom))]",
+                  "pb-[calc(60px+env(safe-area-inset-bottom))] md:pb-0",
                   onInbox ? "overflow-hidden" : "overflow-y-auto overscroll-contain",
                 ),
           )}
@@ -55,7 +78,7 @@ export function AppShell() {
           <Suspense
             fallback={
               <div className="flex h-full items-center justify-center">
-                <Spinner className="size-6 text-ink-tertiary" />
+                <Spinner className="size-6 text-on-surface-variant" />
               </div>
             }
           >

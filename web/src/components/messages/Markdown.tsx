@@ -1,25 +1,28 @@
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
-/** Renders message bodies with quiet, document-like styling. */
+/** Renders message bodies with quiet, document-like MD3 styling. */
 export function Markdown({ content }: { content: string }) {
   return (
-    <div className="md-body text-base leading-relaxed text-ink">
+    <div className="text-body-lg leading-relaxed text-on-surface">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={{
-          a: (props) => <a {...props} target="_blank" rel="noreferrer" className="text-brand hover:underline" />,
+          a: (props) => <a {...props} target="_blank" rel="noreferrer" className="text-primary hover:underline" />,
           code: ({ className, children, ...props }) => {
             const isBlock = /language-/.test(className ?? "");
             if (isBlock) {
               return (
-                <code className="block overflow-x-auto rounded-md border border-line bg-surface-muted px-3 py-2 font-mono text-sm text-ink" {...props}>
+                <code
+                  className="block overflow-x-auto rounded-md3-md border border-outline-variant bg-surface-high px-3 py-2 font-mono text-sm text-on-surface"
+                  {...props}
+                >
                   {children}
                 </code>
               );
             }
             return (
-              <code className="rounded-[5px] bg-surface-muted px-1.5 py-0.5 font-mono text-[0.86em] text-ink" {...props}>
+              <code className="rounded-[5px] bg-surface-high px-1.5 py-0.5 font-mono text-[0.86em] text-on-surface" {...props}>
                 {children}
               </code>
             );
@@ -27,17 +30,17 @@ export function Markdown({ content }: { content: string }) {
           pre: ({ children }) => <>{children}</>,
           table: ({ children }) => (
             <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-base" {...({} as object)}>
+              <table className="w-full border-collapse text-body-md" {...({} as object)}>
                 {children}
               </table>
             </div>
           ),
           th: ({ children }) => (
-            <th className="border-b border-line px-2.5 py-1.5 text-left font-medium text-ink-secondary">{children}</th>
+            <th className="border-b border-outline-variant px-2.5 py-1.5 text-left font-medium text-on-surface-variant">{children}</th>
           ),
-          td: ({ children }) => <td className="border-b border-line px-2.5 py-1.5">{children}</td>,
+          td: ({ children }) => <td className="border-b border-outline-variant px-2.5 py-1.5">{children}</td>,
           blockquote: ({ children }) => (
-            <blockquote className="border-l-2 border-brand-soft-line pl-3 text-ink-secondary">{children}</blockquote>
+            <blockquote className="border-l-2 border-primary/50 pl-3 text-on-surface-variant">{children}</blockquote>
           ),
         }}
       >

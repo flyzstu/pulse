@@ -6,7 +6,7 @@ import { useChannels, useMarkAllRead, useMessagesPage, useStats, useUpdateMessag
 import { useInboxParams } from "@/pages/inbox/useInboxParams";
 import { MessageListItem } from "@/components/messages/MessageListItem";
 import { FilterBar, SearchInput } from "@/components/messages/FilterBar";
-import { Spinner } from "@/components/ui/primitives";
+import { Spinner, Tip } from "@/components/ui/primitives";
 import { EmptyState } from "@/components/common/EmptyState";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/stores/toasts";
@@ -164,90 +164,94 @@ export function MessageList({ selectedId, onSelect, variant }: Props) {
   return (
     <div
       className={cn(
-        "flex h-full min-w-0 flex-col md:border-r md:border-line",
-        variant === "mobile" ? "bg-bg" : "bg-surface",
+        "flex h-full min-w-0 flex-col",
+        variant === "mobile" ? "bg-surface" : "bg-surface-low",
       )}
     >
       {variant === "desktop" ? (
-        <div className="space-y-2 px-4 pb-2 pt-4">
-          <div className="flex items-center justify-between gap-2">
-            <h1 className="text-xl font-semibold text-ink">{t(titleKey)}</h1>
-            <div className="flex items-center gap-1">
-              <span className="text-xs tabular-nums text-ink-tertiary">
-                {query.isFetching && !query.isFetchingNextPage ? t("list.loadingMore") : null}
-              </span>
-              {unreadCount > 0 && (
-                <button
-                  type="button"
-                  onClick={handleMarkAllRead}
-                  disabled={markAllRead.isPending}
-                  className="flex h-9 items-center gap-1 rounded-md px-2 text-xs font-medium text-ink-secondary hover:bg-hover hover:text-ink active:bg-active disabled:opacity-50"
-                  aria-label={t("list.markAllRead")}
-                  title={t("list.markAllRead")}
-                >
-                  <CheckCheck className="size-4" />
-                  <span className="hidden xl:inline">{t("list.markAllRead")}</span>
-                </button>
-              )}
+        <div className="flex items-center gap-1.5 px-3 pb-1 pt-3">
+          <SearchInput />
+          {unreadCount > 0 && (
+            <Tip content={t("list.markAllRead")}>
               <button
                 type="button"
-                onClick={() => void query.refetch()}
-                disabled={query.isFetching}
-                className="-mr-1 flex size-9 items-center justify-center rounded-md text-ink-tertiary hover:bg-hover hover:text-ink active:bg-active disabled:opacity-50"
-                aria-label={t("common.refresh")}
-                title={t("common.refresh")}
+                onClick={handleMarkAllRead}
+                disabled={markAllRead.isPending}
+                className="md-state-layer flex size-10 shrink-0 items-center justify-center rounded-full text-on-surface-variant disabled:pointer-events-none disabled:opacity-38"
+                aria-label={t("list.markAllRead")}
               >
-                <RotateCw className={cn("size-4", query.isFetching && "animate-spin")} />
+                <CheckCheck className="size-5" aria-hidden="true" />
               </button>
-            </div>
-          </div>
-          <SearchInput />
+            </Tip>
+          )}
+          <Tip content={t("common.refresh")}>
+            <button
+              type="button"
+              onClick={() => void query.refetch()}
+              disabled={query.isFetching}
+              className="md-state-layer flex size-10 shrink-0 items-center justify-center rounded-full text-on-surface-variant disabled:pointer-events-none disabled:opacity-38"
+              aria-label={t("common.refresh")}
+            >
+              <RotateCw className={cn("size-5", query.isFetching && "animate-spin")} aria-hidden="true" />
+            </button>
+          </Tip>
         </div>
       ) : null}
 
       {variant === "desktop" && (
-        <div className="flex items-center gap-1 border-t border-line px-2 pt-1.5">
-          <div className="flex items-center gap-0.5 overflow-x-auto" role="tablist" aria-label={t("list.title.unread")}>
-            {VIEW_TABS.map((tab) => (
+        <div
+          className="flex items-center gap-0.5 overflow-x-auto border-b border-outline-variant/60 px-2"
+          role="tablist"
+          aria-label={t(titleKey)}
+        >
+          {VIEW_TABS.map((tab) => {
+            const active = view === tab.id;
+            return (
               <button
                 key={tab.id}
+                type="button"
                 role="tab"
-                aria-selected={view === tab.id}
+                aria-selected={active}
                 onClick={() => setView(tab.id)}
                 className={cn(
-                  "shrink-0 rounded-md px-3 py-2.5 text-sm font-medium transition-colors duration-150",
-                  view === tab.id ? "bg-active text-ink" : "text-ink-secondary hover:bg-hover hover:text-ink",
+                  "md-state-layer relative flex shrink-0 items-center gap-1.5 rounded-t-lg px-3.5 pb-3 pt-2.5 text-title-sm transition-colors duration-150",
+                  active ? "font-semibold text-primary" : "text-on-surface-variant",
                 )}
               >
                 {t(tab.labelKey)}
                 {tab.id === "unread" && unreadCount > 0 ? (
-                  <span className="ml-1.5 rounded-full bg-brand-soft px-1.5 py-px text-xs tabular-nums text-brand">
+                  <span
+                    className={cn(
+                      "rounded-full px-1.5 text-label-sm tabular-nums",
+                      active
+                        ? "bg-primary-container text-on-primary-container"
+                        : "bg-surface-highest text-on-surface-variant",
+                    )}
+                  >
                     {unreadCount > 99 ? "99+" : unreadCount}
                   </span>
                 ) : null}
+                {active && (
+                  <span className="absolute inset-x-2 bottom-0 h-[3px] rounded-t-[3px] bg-primary" aria-hidden="true" />
+                )}
               </button>
-            ))}
-          </div>
+            );
+          })}
         </div>
       )}
 
       {variant === "desktop" && <FilterBar onClear={() => { clearFilters(); setSearch(""); }} />}
 
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain" role="listbox" aria-label={t("list.title.unread")}>
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain" role="listbox" aria-label={t(titleKey)}>
         {query.isLoading ? (
-          <ListSkeleton />
+          <ListSkeleton variant={variant} />
         ) : query.isError ? (
           <ErrorState onRetry={() => void query.refetch()} />
         ) : items.length === 0 ? (
           <EmptyList view={view} filtered={hasActiveFilters()} />
         ) : (
           <>
-            <ul
-              className={cn(
-                variant === "mobile" &&
-                  "mx-3 my-2.5 overflow-hidden rounded-2xl border border-line/70 bg-surface shadow-card",
-              )}
-            >
+            <ul className={cn(variant === "desktop" ? "space-y-0.5 py-1" : "bg-surface")}>
               {items.map((m) => (
                 <MessageListItem
                   key={m.id}
@@ -257,6 +261,7 @@ export function MessageList({ selectedId, onSelect, variant }: Props) {
                   showReadState={view !== "archived"}
                   onSelect={onSelect}
                   density={density}
+                  variant={variant}
                   enableSwipe={variant === "mobile"}
                   swiped={swipedId === m.id}
                   onSwipeChange={setSwipedId}
@@ -271,15 +276,15 @@ export function MessageList({ selectedId, onSelect, variant }: Props) {
               </div>
             )}
             {!hasMore && totalLoaded > 0 && (
-              <p className="py-3 text-center text-xs text-ink-tertiary">{t("list.endReached")}</p>
+              <p className="py-3 text-center text-xs text-on-surface-variant">{t("list.endReached")}</p>
             )}
           </>
         )}
       </div>
 
       {variant === "desktop" && (
-        <footer className="border-t border-line px-4 py-1.5">
-          <span className="text-xs text-ink-tertiary">{t("list.loadedCount", { n: totalLoaded })}</span>
+        <footer className="border-t border-outline-variant/60 px-4 py-1.5">
+          <span className="text-xs text-on-surface-variant">{t("list.loadedCount", { n: totalLoaded })}</span>
         </footer>
       )}
     </div>
@@ -291,16 +296,22 @@ export function MessageList({ selectedId, onSelect, variant }: Props) {
   }
 }
 
-function ListSkeleton() {
+function ListSkeleton({ variant }: { variant: "desktop" | "mobile" }) {
   return (
     <ul aria-hidden>
       {Array.from({ length: 8 }).map((_, i) => (
-        <li key={i} className="flex items-start gap-2.5 border-b border-line/70 px-4 py-2.5">
-          <span className="mt-1 size-[7px] rounded-full bg-surface-muted" />
+        <li
+          key={i}
+          className={cn(
+            "flex items-start gap-3 px-4 py-3",
+            variant === "desktop" && "mx-2 rounded-2xl bg-surface-low px-3",
+          )}
+        >
+          <span className="size-9 shrink-0 rounded-full bg-surface-highest" />
           <span className="min-w-0 flex-1 space-y-1.5">
-            <span className="block h-3.5 w-3/4 rounded bg-surface-muted" />
-            <span className="block h-3 w-full rounded bg-surface-muted/70" />
-            <span className="block h-2.5 w-1/3 rounded bg-surface-muted/60" />
+            <span className="block h-3.5 w-3/4 rounded-full bg-surface-highest" />
+            <span className="block h-3 w-full rounded-full bg-surface-highest/70" />
+            <span className="block h-2.5 w-1/3 rounded-full bg-surface-highest/60" />
           </span>
         </li>
       ))}
@@ -316,7 +327,7 @@ function ErrorState({ onRetry }: { onRetry: () => void }) {
       title={t("list.loadFailed")}
       description={undefined}
       action={
-        <Button variant="secondary" size="sm" onClick={onRetry}>
+        <Button variant="outlined" size="sm" onClick={onRetry}>
           {t("common.retry")}
         </Button>
       }

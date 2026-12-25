@@ -4,8 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="description" content="Pulse — a quiet, clear, intelligent hub for every message that matters to you." />
-    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f7f8fa" />
-    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f1115" />
+    <meta name="theme-color" content="#F7FBF2" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -14,19 +13,45 @@
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <title>Pulse</title>
     <script>
-      // Apply persisted theme before first paint to avoid a flash.
-      try {
-        var raw = localStorage.getItem("pulse.settings");
-        var mode = "system";
-        if (raw) {
-          var parsed = JSON.parse(raw);
-          mode = (parsed.state && parsed.state.theme) || "system";
-        }
-        var dark =
-          mode === "dark" ||
-          (mode === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
-        if (dark) document.documentElement.classList.add("dark");
-      } catch (e) {}
+      // Apply persisted theme + accent before first paint to avoid a flash.
+      (function () {
+        try {
+          var mode = "system";
+          var cached = localStorage.getItem("pulse.theme-cache");
+          if (cached === "light" || cached === "dark" || cached === "system") {
+            mode = cached;
+          } else {
+            var raw = localStorage.getItem("pulse.settings");
+            if (raw) {
+              var parsed = JSON.parse(raw);
+              mode = (parsed.state && parsed.state.theme) || "system";
+            }
+          }
+
+          var accent = "green";
+          var prefsRaw = localStorage.getItem("pulse.local-prefs");
+          if (prefsRaw) {
+            var prefs = JSON.parse(prefsRaw);
+            var savedAccent = prefs && prefs.state && prefs.state.accent;
+            if (savedAccent === "blue" || savedAccent === "green") accent = savedAccent;
+          }
+
+          var dark =
+            mode === "dark" ||
+            (mode === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+
+          var root = document.documentElement;
+          root.classList.toggle("dark", dark);
+          root.dataset.accent = accent;
+
+          var color =
+            accent === "blue"
+              ? dark ? "#111318" : "#F9F9FF"
+              : dark ? "#101410" : "#F7FBF2";
+          var metas = document.querySelectorAll('meta[name="theme-color"]');
+          for (var i = 0; i < metas.length; i++) metas[i].setAttribute("content", color);
+        } catch (e) {}
+      })();
     </script>
   </head>
   <body>

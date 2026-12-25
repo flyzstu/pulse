@@ -4,7 +4,7 @@ import { cn, timeAgo } from "@/utils";
 import { useT, type TKey } from "@/i18n";
 import type { Message, Priority } from "@/api/types";
 import { SourceAvatar } from "@/components/common/meta";
-import { PriorityDot } from "@/components/ui/badge";
+import { Badge, PriorityDot } from "@/components/ui/badge";
 
 const PRIORITY_KEY: Record<Priority, TKey> = {
   low: "priority.low",
@@ -20,6 +20,7 @@ interface Props {
   showReadState: boolean;
   onSelect: (id: string) => void;
   density: "comfortable" | "compact";
+  variant: "desktop" | "mobile";
   enableSwipe?: boolean;
   swiped?: boolean;
   onSwipeChange?: (id: string | null) => void;
@@ -34,6 +35,7 @@ export const MessageListItem = memo(function MessageListItem({
   showReadState,
   onSelect,
   density,
+  variant,
   enableSwipe = false,
   swiped = false,
   onSwipeChange,
@@ -45,6 +47,8 @@ export const MessageListItem = memo(function MessageListItem({
   const unread = showReadState && message.status === "unread";
   const compact = density === "compact";
   const archived = message.status === "archived";
+  const desktop = variant === "desktop";
+  const isHighPriority = message.priority === "critical" || message.priority === "high";
 
   const handleTouchStart = (e: React.TouchEvent) => {
     if (!enableSwipe || e.touches.length !== 1) return;
@@ -65,7 +69,7 @@ export const MessageListItem = memo(function MessageListItem({
     <li
       role="option"
       aria-selected={selected}
-      className="relative overflow-hidden border-b border-line/70 last:border-b-0"
+      className="relative overflow-hidden"
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
     >
@@ -74,19 +78,19 @@ export const MessageListItem = memo(function MessageListItem({
           <button
             type="button"
             onClick={() => onQuickToggleRead?.(message)}
-            className="flex w-[64px] flex-col items-center justify-center gap-0.5 bg-brand text-[11px] font-semibold text-white"
+            className="flex w-16 flex-col items-center justify-center gap-0.5 bg-primary text-label-sm font-semibold text-on-primary"
             aria-label={message.status === "unread" ? t("detail.markRead") : t("detail.markUnread")}
           >
-            <Check className="size-4" />
+            <Check className="size-4" aria-hidden="true" />
             <span>{message.status === "unread" ? t("list.title.read") : t("list.title.unread")}</span>
           </button>
           <button
             type="button"
             onClick={() => onQuickArchive?.(message)}
-            className="flex w-[64px] flex-col items-center justify-center gap-0.5 bg-ink-secondary text-[11px] font-semibold text-white"
+            className="flex w-16 flex-col items-center justify-center gap-0.5 bg-secondary text-label-sm font-semibold text-on-secondary"
             aria-label={t("detail.archive")}
           >
-            <Archive className="size-4" />
+            <Archive className="size-4" aria-hidden="true" />
             <span>{t("detail.archive")}</span>
           </button>
         </div>
@@ -102,25 +106,32 @@ export const MessageListItem = memo(function MessageListItem({
           onSelect(message.id);
         }}
         className={cn(
-          "group relative z-10 flex w-full items-start gap-2.5 bg-surface px-4 text-left transition-transform duration-200 ease-out",
+          "group md-state-layer relative z-10 flex w-full items-start gap-3 text-left transition-transform duration-200 ease-out",
           compact ? "py-2" : "py-3",
-          selected ? "bg-active" : "hover:bg-hover active:bg-active",
+          desktop
+            ? "mx-2 w-[calc(100%-1rem)] rounded-2xl px-3"
+            : "px-4",
+          selected
+            ? "bg-secondary-container text-on-secondary-container"
+            : desktop
+              ? "bg-surface-low text-on-surface"
+              : "bg-surface text-on-surface",
           swiped && "-translate-x-[128px]",
         )}
       >
-        {selected ? (
-          <span className="absolute inset-y-0 left-0 w-[3px] rounded-r bg-brand" aria-hidden />
-        ) : message.priority === "critical" ? (
-          <span className="absolute inset-y-2 left-0 w-[3px] rounded-r bg-danger" aria-hidden />
-        ) : message.priority === "high" ? (
-          <span className="absolute inset-y-2 left-0 w-[3px] rounded-r bg-warning" aria-hidden />
-        ) : null}
-
-        <span className={cn("mt-[3px] shrink-0", unread && "mt-[7px]")}>
-          {unread ? (
-            <span className="block size-[8px] rounded-full bg-brand" aria-label={t("item.unread")} />
-          ) : (
-            <SourceAvatar source={message.source.name} className="size-[26px] rounded-lg" />
+        <span className="relative shrink-0">
+          <SourceAvatar
+            source={message.source.name}
+            className={cn(desktop ? "size-9" : "size-8", desktop && "[&_svg]:size-5")}
+          />
+          {unread && (
+            <span
+              className={cn(
+                "absolute -right-0.5 -top-0.5 size-2 rounded-full bg-primary ring-2",
+                selected ? "ring-secondary-container" : desktop ? "ring-surface-low" : "ring-surface",
+              )}
+              aria-hidden="true"
+            />
           )}
         </span>
 
@@ -128,38 +139,83 @@ export const MessageListItem = memo(function MessageListItem({
           <span className="flex items-baseline gap-1.5">
             <span
               className={cn(
-                "min-w-0 flex-1 truncate text-base",
-                unread ? "font-semibold text-ink" : "font-medium text-ink-secondary",
-                archived && "line-through decoration-line-strong",
+                "min-w-0 flex-1 truncate text-title-sm leading-5",
+                unread || selected ? "font-semibold" : "font-medium",
+                selected ? "text-on-secondary-container" : unread ? "text-on-surface" : "text-on-surface-variant",
+                archived && "line-through decoration-outline",
               )}
             >
               {message.title}
             </span>
-            <span className="shrink-0 text-xs tabular-nums text-ink-tertiary">
+            <span
+              className={cn(
+                "shrink-0 text-xs tabular-nums",
+                selected ? "text-on-secondary-container/80" : "text-on-surface-variant",
+              )}
+            >
               {timeAgo(message.created_at)}
             </span>
           </span>
           {!compact && (
-            <span className="mt-0.5 flex items-center gap-1.5">
-              <span className="min-w-0 flex-1 truncate text-sm leading-snug text-ink-secondary">
-                {summaryOf(message.body)}
-              </span>
+            <span
+              className={cn(
+                "mt-0.5 block truncate text-body-md leading-snug",
+                selected ? "text-on-secondary-container/80" : "text-on-surface-variant",
+              )}
+            >
+              {summaryOf(message.body)}
             </span>
           )}
-          <span className="mt-1 flex items-center gap-1.5">
-            <span className="truncate text-xs text-ink-tertiary">{message.source.name}</span>
-            <span className="text-xs text-ink-tertiary/60">·</span>
-            <span className="shrink-0 truncate text-xs text-ink-tertiary">{channelName}</span>
+          <span className="mt-1.5 flex items-center gap-1.5">
+            <span
+              className={cn(
+                "truncate text-xs",
+                selected ? "text-on-secondary-container/80" : "text-on-surface-variant",
+              )}
+            >
+              {message.source.name}
+            </span>
+            <span className={selected ? "text-xs text-on-secondary-container/60" : "text-xs text-on-surface-variant/60"}>
+              ·
+            </span>
+            <span
+              className={cn(
+                "shrink-0 truncate text-xs",
+                selected ? "text-on-secondary-container/80" : "text-on-surface-variant",
+              )}
+            >
+              {channelName}
+            </span>
             <span className="ml-auto flex shrink-0 items-center gap-1.5">
-              {archived && <span className="text-[10px] text-ink-tertiary">{t("detail.archivedBadge")}</span>}
-              {message.starred && <Star className="size-3 fill-warning text-warning" />}
-              <PriorityDot
-                priority={message.priority}
-                label={t("item.priorityAria", { p: t(PRIORITY_KEY[message.priority]) })}
-              />
+              {archived && (
+                <span className={cn("text-label-sm", selected ? "text-on-secondary-container/80" : "text-on-surface-variant")}>
+                  {t("detail.archivedBadge")}
+                </span>
+              )}
+              {message.starred && <Star className="size-3.5 fill-warning text-warning" aria-hidden="true" />}
+              {isHighPriority ? (
+                <Badge
+                  variant={message.priority === "critical" ? "critical" : "high"}
+                  className="px-1.5 py-0 text-label-sm leading-4"
+                >
+                  {t(PRIORITY_KEY[message.priority])}
+                </Badge>
+              ) : (
+                <PriorityDot
+                  priority={message.priority}
+                  label={t("item.priorityAria", { p: t(PRIORITY_KEY[message.priority]) })}
+                />
+              )}
             </span>
           </span>
         </span>
+
+        {!desktop && (
+          <span
+            className="pointer-events-none absolute bottom-0 left-[60px] right-0 h-px bg-outline-variant/50"
+            aria-hidden="true"
+          />
+        )}
       </button>
     </li>
   );

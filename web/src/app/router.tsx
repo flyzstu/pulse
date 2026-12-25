@@ -18,13 +18,13 @@ function RouteErrorFallback() {
   const message = err instanceof Error ? err.message : String(err ?? "");
   return (
     <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center">
-      <p className="text-base font-medium text-ink">{t("error.loadFailed")}</p>
+      <p className="text-title-md text-on-surface">{t("error.loadFailed")}</p>
       {message ? (
-        <p className="max-w-72 break-words text-sm text-ink-secondary">{message}</p>
+        <p className="max-w-72 break-words text-body-md text-on-surface-variant">{message}</p>
       ) : (
-        <p className="max-w-72 text-sm text-ink-secondary">{t("error.retryHint")}</p>
+        <p className="max-w-72 text-body-md text-on-surface-variant">{t("error.retryHint")}</p>
       )}
-      <Button variant="secondary" className="mt-2" onClick={() => window.location.reload()}>
+      <Button variant="outlined" className="mt-2" onClick={() => window.location.reload()}>
         {t("common.retry")}
       </Button>
     </div>
@@ -50,7 +50,7 @@ function LazyRoute({ children }: { children: React.ReactNode }) {
   return (
     <Suspense
       fallback={
-        <div className="flex h-full min-h-[240px] items-center justify-center text-ink-tertiary">
+        <div className="flex h-full min-h-[240px] items-center justify-center text-on-surface-variant">
           <Spinner />
         </div>
       }

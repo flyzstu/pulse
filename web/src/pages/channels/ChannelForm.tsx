@@ -174,23 +174,28 @@ export function ChannelForm({
             </Field>
             {pushScope === "selected" && (
               <div className="space-y-1.5">
-                <div className="text-sm text-ink-secondary">{t("ch.pushDevices")}</div>
+                <div className="text-label-lg text-on-surface-variant">{t("ch.pushDevices")}</div>
                 {devices.length === 0 ? (
-                  <p className="text-sm text-ink-tertiary">{t("ch.pushNoDevicesRegistered")}</p>
+                  <p className="text-body-md text-on-surface-variant">{t("ch.pushNoDevicesRegistered")}</p>
                 ) : (
                   <div className="grid gap-1.5 sm:grid-cols-2">
                     {devices.map((device) => (
                       <label
                         key={device.id}
-                        className="flex cursor-pointer items-center gap-2 rounded-md border border-line px-2.5 py-2 text-sm hover:bg-surface-muted"
+                        className="md-state-layer flex min-h-12 cursor-pointer items-center gap-3 rounded-xl bg-surface px-3 py-2"
                       >
                         <input
                           type="checkbox"
+                          className="size-4 shrink-0 accent-primary"
                           checked={deviceIds.includes(device.id)}
                           onChange={() => toggleDevice(device.id)}
                         />
-                        <span className="min-w-0 flex-1 truncate">{device.name}</span>
-                        <code className="text-xs text-ink-tertiary">{device.identifier}</code>
+                        <span className="min-w-0 flex-1 truncate text-body-lg text-on-surface">
+                          {device.name}
+                        </span>
+                        <code className="hidden shrink-0 text-label-md text-on-surface-variant sm:block">
+                          {device.identifier}
+                        </code>
                       </label>
                     ))}
                   </div>
@@ -209,34 +214,35 @@ export function ChannelForm({
                   <Button
                     key={type}
                     type="button"
-                    variant="ghost"
+                    variant="tonal"
                     size="sm"
                     onClick={() => addDestination(type)}
                   >
-                    <Plus className="size-3.5" /> {t(`dest.type.${type}` as never)}
+                    <Plus className="size-4" aria-hidden="true" /> {t(`dest.type.${type}` as never)}
                   </Button>
                 ))}
               </div>
             }
           >
             {destinations.length === 0 ? (
-              <p className="py-2 text-sm text-ink-tertiary">{t("ch.destinationsEmpty")}</p>
+              <p className="py-2 text-body-md text-on-surface-variant">{t("ch.destinationsEmpty")}</p>
             ) : (
               <div className="space-y-4">
                 {destinations.map((draft, index) => (
-                  <div key={draft.key} className="rounded-lg border border-line p-3">
+                  <div key={draft.key} className="rounded-xl border border-outline-variant p-3">
                     <div className="mb-2 flex items-center justify-between">
-                      <span className="text-sm font-medium text-ink-secondary">
+                      <span className="text-title-sm text-on-surface-variant">
                         {t(`dest.type.${draft.type}` as never)}
                       </span>
                       <Button
                         type="button"
-                        variant="ghost"
-                        size="iconSm"
-                        className="hover:text-danger"
+                        variant="text"
+                        size="icon"
+                        className="text-error"
+                        aria-label={t("common.delete")}
                         onClick={() => setDestinations((prev) => prev.filter((_, i) => i !== index))}
                       >
-                        <Trash2 className="size-3.5" />
+                        <Trash2 className="size-4" aria-hidden="true" />
                       </Button>
                     </div>
                     <DestinationEditor
@@ -275,13 +281,13 @@ export function ChannelForm({
           </SectionCard>
         )}
 
-        {error && <p className="text-sm text-danger">{error}</p>}
+        {error && <p className="text-body-md text-error">{error}</p>}
 
         <div className="flex justify-end gap-2 pt-2">
-          <Button type="button" variant="subtle" onClick={() => onOpenChange(false)}>
+          <Button type="button" variant="tonal" onClick={() => onOpenChange(false)}>
             {t("common.cancel")}
           </Button>
-          <Button type="submit" variant="primary" disabled={pending}>
+          <Button type="submit" variant="filled" disabled={pending}>
             {t("common.save")}
           </Button>
         </div>

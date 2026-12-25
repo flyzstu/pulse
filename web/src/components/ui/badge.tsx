@@ -1,4 +1,5 @@
-import type { HTMLAttributes } from "react";
+import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode } from "react";
+import { Check } from "lucide-react";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/utils";
 
@@ -7,13 +8,14 @@ const badgeVariants = cva(
   {
     variants: {
       variant: {
-        low: "border-transparent bg-surface-muted text-ink-secondary",
-        normal: "border-line-strong bg-surface text-ink-secondary",
-        high: "border-transparent bg-warning-soft text-warning",
-        critical: "border-transparent bg-danger-soft text-danger",
-        brand: "border-transparent bg-brand-soft text-brand",
-        success: "border-transparent bg-success-soft text-success",
-        neutral: "border-line-strong bg-transparent text-ink-secondary",
+        low: "border-transparent bg-surface-high text-on-surface-variant",
+        normal: "border-outline-variant bg-surface-lowest text-on-surface-variant",
+        high: "border-transparent bg-warning-container text-on-warning-container",
+        critical: "border-transparent bg-error-container text-on-error-container",
+        brand: "border-transparent bg-primary-container text-on-primary-container",
+        success: "border-transparent bg-success-container text-on-success-container",
+        tertiary: "border-transparent bg-tertiary-container text-on-tertiary-container",
+        neutral: "border-outline-variant bg-transparent text-on-surface-variant",
       },
     },
     defaultVariants: { variant: "neutral" },
@@ -28,11 +30,47 @@ export function Badge({ className, variant, ...props }: BadgeProps) {
   return <span className={cn(badgeVariants({ variant }), className)} {...props} />;
 }
 
+export interface ChipProps
+  extends ButtonHTMLAttributes<HTMLButtonElement> {
+  selected?: boolean;
+  leadingIcon?: ReactNode;
+  trailingIcon?: ReactNode;
+}
+
+export function Chip({
+  selected = false,
+  leadingIcon,
+  trailingIcon,
+  className,
+  type,
+  children,
+  ...props
+}: ChipProps) {
+  return (
+    <button
+      type={type ?? "button"}
+      aria-pressed={selected}
+      className={cn(
+        "inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-3 py-1 text-label-md font-medium whitespace-nowrap md-state-layer transition-colors",
+        selected
+          ? "border-transparent bg-secondary-container text-on-secondary-container"
+          : "border-outline-variant bg-transparent text-on-surface-variant",
+        className,
+      )}
+      {...props}
+    >
+      {selected && !leadingIcon ? <Check className="size-3.5 shrink-0" aria-hidden /> : leadingIcon}
+      {children}
+      {trailingIcon}
+    </button>
+  );
+}
+
 const DOT: Record<string, string> = {
-  low: "bg-ink-tertiary",
-  normal: "bg-brand",
+  low: "bg-on-surface-variant/60",
+  normal: "bg-primary",
   high: "bg-warning",
-  critical: "bg-danger",
+  critical: "bg-error",
 };
 
 /** Tiny colored dot used in the message list — quieter than a full badge. */
@@ -48,7 +86,7 @@ export function PriorityDot({
 }) {
   return (
     <span
-      className={cn("size-1.5 shrink-0 rounded-full", DOT[priority] ?? "bg-ink-tertiary", className)}
+      className={cn("size-1.5 shrink-0 rounded-full", DOT[priority] ?? "bg-on-surface-variant/60", className)}
       aria-label={label}
       role="img"
     />

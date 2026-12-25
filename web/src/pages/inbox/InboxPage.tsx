@@ -145,8 +145,8 @@ function Detail(props: { message?: Message; onBack?: () => void; showBack?: bool
       key={props.message?.id ?? "empty"}
       fallback={
         <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center">
-          <p className="text-base font-medium text-ink">{t("error.loadFailed")}</p>
-          <Button variant="secondary" size="sm" onClick={() => window.location.reload()}>
+          <p className="text-body-lg font-medium text-on-surface">{t("error.loadFailed")}</p>
+          <Button variant="outlined" size="sm" onClick={() => window.location.reload()}>
             {t("common.retry")}
           </Button>
         </div>
@@ -154,7 +154,7 @@ function Detail(props: { message?: Message; onBack?: () => void; showBack?: bool
     >
       <Suspense
         fallback={
-          <div className="flex h-full items-center justify-center text-ink-tertiary">
+          <div className="flex h-full items-center justify-center text-on-surface-variant">
             <Spinner />
           </div>
         }
@@ -205,16 +205,16 @@ function DesktopInbox({
 
   return (
     <div className="flex h-full min-h-0">
-      <div className="w-full md:w-[380px] xl:w-[420px] 2xl:w-[440px] shrink-0">
+      <div className="w-full shrink-0 md:w-[380px] xl:w-[420px]">
         <MessageList variant="desktop" selectedId={selectedIdResolved} onSelect={onSelect} />
       </div>
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 md:m-2 md:ml-0 md:flex md:flex-col md:overflow-hidden md:rounded-2xl md:bg-surface-lowest md:shadow-elev-1">
         {selected ? (
           <Detail message={selected} autoMarkRead={allowAutoMarkRead} />
         ) : selectedIdResolved ? (
           <DetailFallback id={selectedIdResolved} />
         ) : (
-          <div className="flex h-full items-center justify-center px-6 text-center text-base text-ink-tertiary">
+          <div className="flex h-full items-center justify-center px-6 text-center text-body-md text-on-surface-variant">
             {t("pane.selectHint")}
           </div>
         )}
@@ -234,7 +234,7 @@ function DetailFallback({ id }: { id: string }) {
   const query = useMessage(id);
   if (query.isLoading) {
     return (
-      <div className="flex h-full items-center justify-center text-ink-tertiary">
+      <div className="flex h-full items-center justify-center text-on-surface-variant">
         <Spinner />
       </div>
     );
@@ -242,8 +242,8 @@ function DetailFallback({ id }: { id: string }) {
   if (query.isError || !query.data) {
     return (
       <div className="flex h-full flex-col items-center justify-center px-6 text-center">
-        <p className="text-base font-medium text-ink">{t("detail.notFound")}</p>
-        <p className="mt-1 max-w-64 text-base text-ink-secondary">{t("detail.notFoundDesc")}</p>
+        <p className="text-body-lg font-medium text-on-surface">{t("detail.notFound")}</p>
+        <p className="mt-1 max-w-64 text-body-md text-on-surface-variant">{t("detail.notFoundDesc")}</p>
       </div>
     );
   }
@@ -265,7 +265,7 @@ function DetailRouteLoader({ id, onBack }: { id: string; onBack: () => void }) {
 
   if (query.isLoading) {
     return (
-      <div className="flex h-full items-center justify-center text-ink-tertiary">
+      <div className="flex h-full items-center justify-center text-on-surface-variant">
         <Spinner />
       </div>
     );
@@ -273,9 +273,9 @@ function DetailRouteLoader({ id, onBack }: { id: string; onBack: () => void }) {
   if (query.isError || !query.data) {
     return (
       <div className="flex h-full flex-col items-center justify-center px-6 text-center">
-        <p className="text-base font-medium text-ink">{t("detail.notFound")}</p>
-        <p className="mt-1 max-w-64 text-base text-ink-secondary">{t("detail.notFoundDesc")}</p>
-        <Button variant="secondary" className="mt-4" onClick={onBack}>
+        <p className="text-body-lg font-medium text-on-surface">{t("detail.notFound")}</p>
+        <p className="mt-1 max-w-64 text-body-md text-on-surface-variant">{t("detail.notFoundDesc")}</p>
+        <Button variant="outlined" className="mt-4" onClick={onBack}>
           {t("detail.backToInbox")}
         </Button>
       </div>
@@ -319,7 +319,7 @@ function FilterSheet({ open, onClose }: { open: boolean; onClose: () => void }) 
         </div>
         <div className="flex justify-between pt-1">
           <Button
-            variant="ghost"
+            variant="text"
             onClick={() => {
               setFilters({ channel: "all", priority: "all" });
               onClose();
@@ -327,7 +327,7 @@ function FilterSheet({ open, onClose }: { open: boolean; onClose: () => void }) 
           >
             {t("common.reset")}
           </Button>
-          <Button variant="primary" onClick={onClose}>
+          <Button variant="filled" onClick={onClose}>
             {t("filters.showResults")}
           </Button>
         </div>
@@ -361,7 +361,7 @@ function MobileSearchOverlay({ open, onClose }: { open: boolean; onClose: () => 
 
   return (
     <div
-      className={`fixed inset-0 z-40 bg-bg transition-opacity duration-150 ${open ? "opacity-100" : "pointer-events-none opacity-0"}`}
+      className={`fixed inset-0 z-40 bg-surface transition-opacity duration-150 ${open ? "opacity-100" : "pointer-events-none opacity-0"}`}
       role="dialog"
       aria-label={t("list.searchPlaceholder")}
       aria-hidden={!open}
@@ -372,20 +372,21 @@ function MobileSearchOverlay({ open, onClose }: { open: boolean; onClose: () => 
             <SearchInput autoFocus={open} />
           </div>
           <button
+            type="button"
             onClick={() => {
               setSearch("");
               onClose();
             }}
-            className="h-9 shrink-0 rounded-full px-2 text-base font-medium text-brand"
+            className="md-state-layer min-h-11 shrink-0 rounded-full px-3 text-label-lg text-primary"
           >
             {t("common.cancel")}
           </button>
         </div>
         <div className="mt-1 min-h-0 overflow-y-auto pb-[calc(70px+env(safe-area-inset-bottom))]">
           {!search.trim() ? (
-            <p className="px-6 pt-12 text-center text-base text-ink-tertiary">{t("mobile.searchHint")}</p>
+            <p className="px-6 pt-12 text-center text-body-md text-on-surface-variant">{t("mobile.searchHint")}</p>
           ) : !isFetching && results.length === 0 ? (
-            <p className="px-6 pt-12 text-center text-base text-ink-tertiary">
+            <p className="px-6 pt-12 text-center text-body-md text-on-surface-variant">
               {t("mobile.noMatches", { q: search.trim() })}
             </p>
           ) : (
@@ -393,7 +394,8 @@ function MobileSearchOverlay({ open, onClose }: { open: boolean; onClose: () => 
               {results.map((m) => (
                 <li key={m.id}>
                   <button
-                    className="flex w-full items-start gap-2.5 border-b border-line/70 px-4 py-3 text-left hover:bg-hover active:bg-active"
+                    type="button"
+                    className="md-state-layer flex w-full items-start gap-2.5 border-b border-outline-variant/50 px-4 py-3 text-left"
                     onClick={() => {
                       select(m.id);
                       navigate(`/inbox/${m.id}`);
@@ -401,8 +403,8 @@ function MobileSearchOverlay({ open, onClose }: { open: boolean; onClose: () => 
                     }}
                   >
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-base font-medium text-ink">{m.title}</span>
-                      <span className="mt-0.5 block truncate text-sm text-ink-secondary">{m.source.name}</span>
+                      <span className="block truncate text-title-sm text-on-surface">{m.title}</span>
+                      <span className="mt-0.5 block truncate text-body-md text-on-surface-variant">{m.source.name}</span>
                     </span>
                   </button>
                 </li>

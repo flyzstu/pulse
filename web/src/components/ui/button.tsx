@@ -3,23 +3,30 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/utils";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md font-medium transition-colors duration-150 select-none disabled:pointer-events-none disabled:opacity-45 active:scale-[0.99] [&_svg]:size-4 [&_svg]:shrink-0",
+  "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full font-medium transition-colors duration-150 select-none md-state-layer disabled:pointer-events-none disabled:opacity-38 [&_svg]:size-4 [&_svg]:shrink-0",
   {
     variants: {
       variant: {
-        primary: "bg-brand text-white hover:bg-brand-strong",
-        secondary:
-          "border border-line-strong bg-surface text-ink hover:bg-hover active:bg-active",
-        ghost: "text-ink-secondary hover:bg-hover hover:text-ink active:bg-active",
-        danger: "bg-danger text-white hover:brightness-95",
-        subtle: "bg-surface-muted text-ink-secondary hover:text-ink hover:bg-active",
+        filled: "bg-primary text-on-primary",
+        tonal: "bg-secondary-container text-on-secondary-container",
+        outlined: "border border-outline bg-transparent text-primary",
+        text: "bg-transparent text-primary",
+        danger: "bg-error text-on-error",
+        dangerTonal: "bg-error-container text-on-error-container",
+        fab: "rounded-2xl bg-primary-container text-on-primary-container shadow-elev-2 hover:shadow-elev-3",
+        /* Legacy aliases kept for callers not yet migrated. */
+        primary: "bg-primary text-on-primary",
+        secondary: "border border-outline bg-transparent text-primary",
+        ghost: "bg-transparent text-on-surface-variant",
+        subtle: "bg-secondary-container text-on-secondary-container",
       },
       size: {
-        sm: "h-7 px-2.5 text-sm",
-        md: "h-9 px-3 text-base",
-        lg: "h-11 px-4 text-lg",
-        icon: "size-9",
-        iconSm: "size-7",
+        sm: "min-h-8 px-3 py-1 text-label-md",
+        md: "min-h-10 px-4 py-2 text-label-lg",
+        lg: "min-h-11 px-5 py-2.5 text-label-lg",
+        icon: "size-10 p-0",
+        iconSm: "size-8 p-0",
+        fab: "min-h-14 px-4 gap-2 text-label-lg",
       },
     },
     defaultVariants: { variant: "secondary", size: "md" },

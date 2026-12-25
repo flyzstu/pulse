@@ -272,10 +272,10 @@ export function DestinationForm({
       <form onSubmit={submit} className="space-y-4">
         <DestinationEditor draft={current} onChange={setCurrent} />
         <div className="flex justify-end gap-2 pt-2">
-          <Button type="button" variant="subtle" onClick={() => onOpenChange(false)}>
+          <Button type="button" variant="tonal" onClick={() => onOpenChange(false)}>
             {t("common.cancel")}
           </Button>
-          <Button type="submit" variant="primary" disabled={pending}>
+          <Button type="submit" variant="filled" disabled={pending}>
             {t("common.save")}
           </Button>
         </div>

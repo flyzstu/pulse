@@ -74,33 +74,44 @@ export function PayloadViewer({ payload, messageId }: { payload: Record<string, 
   };
 
   return (
-    <section aria-label={t("payload.label")} className="rounded-lg border border-line bg-surface-muted/40">
+    <section
+      aria-label={t("payload.label")}
+      className="rounded-2xl border border-outline-variant bg-surface-low"
+    >
       <header className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-3 py-2">
         <button
+          type="button"
           onClick={() => setOpen((v) => !v)}
-          className="flex min-w-0 items-center gap-1.5 whitespace-nowrap text-sm font-medium text-ink-secondary hover:text-ink"
           aria-expanded={open}
+          className="md-state-layer flex min-h-10 min-w-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2 text-label-lg text-on-surface-variant"
         >
-          <ChevronDown className={cn("size-3.5 transition-transform duration-150", !open && "-rotate-90")} />
+          <ChevronDown
+            className={cn("size-4 transition-transform duration-150", !open && "-rotate-90")}
+            aria-hidden="true"
+          />
           {open ? t("payload.label") : t("payload.show")}
           {open ? (
-            <span className="text-xs font-normal text-ink-tertiary">{t("payload.jsonLines", { n: lines })}</span>
+            <span className="text-label-md font-normal text-on-surface-variant">{t("payload.jsonLines", { n: lines })}</span>
           ) : null}
         </button>
         <div className="flex min-w-0 items-center gap-1">
-          <Button variant="ghost" size="sm" onClick={copyId} title={t("detail.copyIdTitle")} className="min-w-0">
+          <Button variant="text" size="sm" onClick={copyId} title={t("detail.copyIdTitle")} className="min-w-0">
             <span className="max-w-32 truncate font-mono text-xs">{messageId}</span>
           </Button>
           {open ? (
-            <Button variant="ghost" size="sm" onClick={copy} aria-label={t("payload.copyJson")} className="shrink-0">
-              {copied ? <Check className="size-3.5 text-success" /> : <Copy className="size-3.5" />}
+            <Button variant="text" size="sm" onClick={copy} aria-label={t("payload.copyJson")} className="shrink-0">
+              {copied ? (
+                <Check className="size-3.5 text-success" aria-hidden="true" />
+              ) : (
+                <Copy className="size-3.5" aria-hidden="true" />
+              )}
               {copied ? t("common.copied") : t("common.copy")}
             </Button>
           ) : null}
         </div>
       </header>
       {open && (
-        <pre className="payload-code max-h-72 overflow-auto border-t border-line px-3 py-2.5 font-mono text-sm leading-[1.55]">
+        <pre className="payload-code max-h-72 overflow-auto border-t border-outline-variant px-3 py-2.5 font-mono text-sm leading-[1.55]">
           <code>
             {tokens.map((tk, i) => (
               <span key={i} className={tk.cls}>
