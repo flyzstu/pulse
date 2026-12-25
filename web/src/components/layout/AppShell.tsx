@@ -23,6 +23,7 @@ export function AppShell() {
   const mainRef = useRef<HTMLElement>(null);
   const location = useLocation();
   const onInbox = location.pathname.startsWith("/inbox");
+  const routeKey = "/" + (location.pathname.split("/")[1] || "inbox");
   const isMobileDetail = mode === "mobile" && /^\/inbox\/[^/]+/.test(location.pathname);
   const stats = useStats();
   const unread = stats.data?.unread ?? 0;
@@ -82,7 +83,9 @@ export function AppShell() {
               </div>
             }
           >
-            <Outlet context={{ searchOpen, setSearchOpen }} />
+            <div key={routeKey} className="h-full animate-page-enter motion-reduce:animate-none">
+              <Outlet context={{ searchOpen, setSearchOpen }} />
+            </div>
           </Suspense>
         </main>
       </div>

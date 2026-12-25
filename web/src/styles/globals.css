@@ -173,6 +173,9 @@
 
   --animate-fade-in: fade-in 0.18s ease-out;
   --animate-pop-in: pop-in 0.16s ease-out;
+  --animate-page-enter: page-enter 0.22s var(--ease-emphasized-decelerate) both;
+  --animate-page-push: page-push 0.26s var(--ease-emphasized-decelerate) both;
+  --animate-page-pop: page-pop 0.22s var(--ease-emphasized-decelerate) both;
 
   @keyframes fade-in {
     from { opacity: 0; }
@@ -181,6 +184,18 @@
   @keyframes pop-in {
     from { opacity: 0; transform: translateY(4px) scale(0.98); }
     to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  @keyframes page-enter {
+    from { opacity: 0; transform: translate3d(0, 6px, 0); }
+    to { opacity: 1; transform: translate3d(0, 0, 0); }
+  }
+  @keyframes page-push {
+    from { opacity: 0; transform: translate3d(24px, 0, 0); }
+    to { opacity: 1; transform: translate3d(0, 0, 0); }
+  }
+  @keyframes page-pop {
+    from { opacity: 0.4; transform: translate3d(-16px, 0, 0); }
+    to { opacity: 1; transform: translate3d(0, 0, 0); }
   }
 }
 

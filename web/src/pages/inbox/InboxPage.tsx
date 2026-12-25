@@ -1,4 +1,4 @@
-import { Component, lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from "react";
+import { Component, lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate, useParams, useOutletContext, useLocation } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { useViewportMode } from "@/hooks/useViewportMode";
@@ -12,6 +12,7 @@ import { SearchInput } from "@/components/messages/FilterBar";
 import { Modal, Spinner } from "@/components/ui/primitives";
 import { Select, Label } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/utils";
 import { useT } from "@/i18n";
 import type { Message, MessageListParams } from "@/api/types";
 
@@ -84,20 +85,31 @@ export function InboxPage() {
     if (location.pathname !== "/inbox") navigate("/inbox");
   };
 
+  const prevMessageIdRef = useRef<string | undefined>(messageId);
+  const returningFromDetail = !messageId && Boolean(prevMessageIdRef.current);
+  useEffect(() => {
+    prevMessageIdRef.current = messageId;
+  }, [messageId]);
+
   if (mode === "mobile") {
     return (
-      <div className="flex h-full flex-col">
+      <div className="flex h-full flex-col overflow-hidden">
         {messageId ? (
-          <div className="min-h-0 flex-1">
+          <div key={messageId} className="min-h-0 flex-1 animate-page-push motion-reduce:animate-none">
             <DetailRouteLoader id={messageId} onBack={handleBack} />
           </div>
         ) : (
-          <>
+          <div
+            className={cn(
+              "flex min-h-0 flex-1 flex-col",
+              returningFromDetail && "animate-page-pop motion-reduce:animate-none",
+            )}
+          >
             <MobileInboxToolbar filterOpen={filterSheet} onFilterOpen={() => setFilterSheet(true)} />
             <div className="min-h-0 flex-1">
               <MessageList variant="mobile" selectedId={selectedId} onSelect={handleSelect} />
             </div>
-          </>
+          </div>
         )}
         <FilterSheet open={filterSheet} onClose={() => setFilterSheet(false)} />
         <MobileSearchOverlay open={searchOpen} onClose={() => setSearchOpen(false)} />
