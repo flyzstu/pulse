@@ -212,11 +212,13 @@ func TestFCMTokenInvalidClassification(t *testing.T) {
 }
 
 func TestFCMAndroidPriorityMapping(t *testing.T) {
-	if fcmAndroidPriority("critical") != "high" || fcmAndroidPriority("high") != "high" {
-		t.Fatal("critical/high must map to high")
+	for _, p := range []string{"critical", "high", "normal", "", "other"} {
+		if got := fcmAndroidPriority(p); got != "high" {
+			t.Fatalf("fcmAndroidPriority(%q) = %q, want high", p, got)
+		}
 	}
-	if fcmAndroidPriority("normal") != "normal" || fcmAndroidPriority("low") != "normal" || fcmAndroidPriority("other") != "normal" {
-		t.Fatal("everything else must map to normal")
+	if got := fcmAndroidPriority("low"); got != "normal" {
+		t.Fatalf("fcmAndroidPriority(%q) = %q, want normal", "low", got)
 	}
 }
 

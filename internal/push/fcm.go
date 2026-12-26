@@ -164,12 +164,16 @@ func fcmTokenInvalid(status int, body []byte) bool {
 }
 
 // fcmAndroidPriority maps Pulse priority onto FCM Android delivery priority.
+// Android Doze defers "normal" priority FCM messages until the next maintenance
+// window (often 15-60+ minutes or screen-on). Because Pulse delivers real-time
+// user-visible notifications, all non-low priorities use "high" so sleeping
+// devices wake immediately; only explicit "low" priority uses "normal".
 func fcmAndroidPriority(priority string) string {
-	switch priority {
-	case "critical", "high":
-		return "high"
-	default:
+	switch strings.ToLower(strings.TrimSpace(priority)) {
+	case "low":
 		return "normal"
+	default:
+		return "high"
 	}
 }
 
