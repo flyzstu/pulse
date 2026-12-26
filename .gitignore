@@ -1,0 +1,23 @@
+# Binaries
+/pulse-server
+*.exe
+
+# Test
+*.test
+*.out
+
+# Environment
+.env
+
+# Editors
+.idea/
+.vscode/
+
+# Frontend build output (embedded at image build time)
+/web/dist
+/web/node_modules
+
+# Local AI agent tooling
+/.agents/
+/.commandcode/
+/skills-lock.json

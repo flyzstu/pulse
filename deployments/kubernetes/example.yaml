@@ -1,0 +1,174 @@
+# Pulse Kubernetes deployment example (Traefik IngressRoute + PostgreSQL + optional OIDC/FCM).
+# Replace all `example.com`, image registry, and Secret references with your own values.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pulse
+  labels:
+    app.kubernetes.io/name: pulse
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: pulse
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: pulse
+    spec:
+      securityContext:
+        fsGroup: 65532
+      containers:
+        - name: pulse
+          image: ghcr.io/your-org/pulse:latest
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: PULSE_HTTP_ADDR
+              value: ":8080"
+            - name: PULSE_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: pulse-secrets
+                  key: database-url
+            # Optional OIDC login (e.g. Authelia / Authentik / Keycloak).
+            - name: PULSE_OIDC_ISSUER
+              value: https://sso.example.com
+            - name: PULSE_OIDC_CLIENT_ID
+              value: pulse
+            - name: PULSE_OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: pulse-secrets
+                  key: oidc-client-secret
+            - name: PULSE_OIDC_REDIRECT_URL
+              value: https://pulse.example.com/api/v1/auth/callback
+            - name: PULSE_OIDC_POST_LOGOUT_REDIRECT_URL
+              value: https://pulse.example.com/
+            - name: PULSE_OIDC_SCOPES
+              value: "openid profile email groups"
+            - name: PULSE_SESSION_TTL_HOURS
+              value: "720"
+            - name: PULSE_ALLOWED_USER
+              valueFrom:
+                secretKeyRef:
+                  name: pulse-secrets
+                  key: allowed-user
+                  optional: true
+            - name: PULSE_DATA_ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: pulse-secrets
+                  key: data-encryption-key
+            - name: PULSE_VAPID_PUBLIC_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: pulse-secrets
+                  key: vapid-public-key
+            - name: PULSE_VAPID_PRIVATE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: pulse-secrets
+                  key: vapid-private-key
+            - name: PULSE_ALLOWED_ORIGINS
+              valueFrom:
+                secretKeyRef:
+                  name: pulse-secrets
+                  key: allowed-origins
+            - name: PULSE_VAPID_SUBJECT
+              value: mailto:admin@example.com
+            - name: PULSE_MIGRATIONS_DIR
+              value: /app/migrations
+            - name: PULSE_VERSION
+              value: v0.7.2
+            - name: PULSE_LOG_LEVEL
+              value: info
+            # Optional FCM HTTP v1 delivery (mount your Firebase service account JSON via Secret).
+            - name: PULSE_FCM_PROJECT_ID
+              value: your-firebase-project-id
+            - name: PULSE_FCM_CREDENTIALS_FILE
+              value: /var/run/secrets/pulse-fcm/credentials.json
+          volumeMounts:
+            - name: fcm
+              mountPath: /var/run/secrets/pulse-fcm
+              readOnly: true
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: "1"
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            capabilities:
+              drop: [ALL]
+      volumes:
+        - name: fcm
+          secret:
+            secretName: pulse-fcm
+            defaultMode: 0440
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pulse
+  labels:
+    app.kubernetes.io/name: pulse
+spec:
+  selector:
+    app.kubernetes.io/name: pulse
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+  type: ClusterIP
+---
+# Single entry: /api and the embedded PWA are served by the same pod.
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: pulse
+  labels:
+    app.kubernetes.io/name: pulse
+spec:
+  entryPoints:
+    - https
+  routes:
+    # Machine clients (channel bearer tokens) hit /api directly; app-level auth only.
+    - kind: Rule
+      match: "Host(`pulse.example.com`) && PathPrefix(`/api`)"
+      services:
+        - name: pulse
+          port: 8080
+    # Background notification images must load even after the SSO session expires.
+    - kind: Rule
+      match: "Host(`pulse.example.com`) && (Path(`/icons/icon-192.png`) || Path(`/icons/badge-96.png`))"
+      services:
+        - name: pulse
+          port: 8080
+    # Human UI (optionally attach an edge forwardAuth middleware such as Authelia).
+    - kind: Rule
+      match: "Host(`pulse.example.com`)"
+      services:
+        - name: pulse
+          port: 8080
+  tls: {}

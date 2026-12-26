@@ -1,0 +1,1465 @@
+openapi: 3.1.0
+info:
+  title: Pulse Personal Notification Hub API
+  version: 2.1.0
+  summary: Single-user personal notification hub API
+  description: |
+    Pulse is a single-user notification hub. Message state is global across all
+    registered devices. Each channel owns its sender tokens, delivery
+    destinations (Bark/ntfy/Webhook) and Web Push device scope; dashboard and
+    device management use the browser session. Sender tokens imply the channel:
+    message ingestion never chooses a channel per request.
+
+    v1.2 amendments (see AMENDMENTS-v1.2.md for rationale; where v1.1 and v1.2
+    disagree, v1.2 wins):
+    - CSRF: double-submit cookie. Session establishment and GET /api/v1/session
+      set a non-HttpOnly `pulse_csrf` cookie; every state-changing request
+      (POST/PATCH/DELETE) MUST carry an `X-CSRF-Token` header equal to that
+      cookie. Missing or mismatching → 400 `csrf_failed`. Servers additionally
+      validate that the Origin header is same-origin (or explicitly allowed).
+    - Error `code` values are a stable enum (x-error-codes).
+      Clients may branch on them; new codes may be added but existing ones
+      MUST NOT be renamed.
+    - Realtime WebSocket endpoint: GET {origin}/api/v1/ws?ticket=<ticket>
+      where ticket comes from POST /api/v1/ws-ticket (single-use, TTL 60s).
+servers:
+  - url: https://pulse.example.com
+    description: Replace with the deployed Pulse origin
+
+# v1.1: realtime connection convention (see AMENDMENTS-v1.1.md §1; TTL fixed to
+# 60s in v1.2 to match the reference implementation)
+x-realtime:
+  wsPath: /api/v1/ws
+  ticketQueryParam: ticket
+  ticketTtlSeconds: 60
+  heartbeatIntervalSecondsMin: 5
+
+# v1.2: stable error code enum, aligned with the reference Go implementation.
+# Additive only; renaming is a breaking change. `network_error` is a client-side
+# transport failure classification (never returned by the server).
+x-error-codes:
+  auth:
+    - unauthorized             # 401: no/invalid session or channel token
+  csrf:
+    - csrf_failed              # 400: missing/mismatching X-CSRF-Token or bad Origin
+  generic:
+    - not_found                # 404
+    - validation_failed        # 422
+    - internal_error           # 500
+    - not_ready                # 503: readiness probe, database unavailable
+    - network_error            # client-side transport failure classification
+    - invalid_request          # 400: malformed body/params (generic)
+    - invalid_id               # 400: path id not a UUID
+    - invalid_limit            # 400: limit outside [1,100]/[1,500]
+    - invalid_query            # 400: malformed query parameter
+    - invalid_filter           # 400: unknown filter value
+    - invalid_sequence         # 400: sequence not an integer / negative
+    - invalid_starred          # 400: starred not a boolean
+    - invalid_idempotency_key  # 400: missing/malformed Idempotency-Key
+    - invalid_priority         # 400: priority outside the enum
+    - invalid_created_after    # 400: created_after not RFC3339
+    - invalid_created_before   # 400: created_before not RFC3339
+  messages:
+    - invalid_cursor           # 400: malformed cursor
+    - invalid_status           # 422: status value outside the enum
+    - invalid_transition       # 409: illegal message status transition
+    - idempotency_conflict     # 409: same Idempotency-Key, different payload
+  channels:
+    - conflict                 # 409: duplicate channel slug
+    - channel_conflict         # 409: body channel differs from the token's channel
+    - channel_in_use           # 409: channel still referenced by messages / is default
+    - invalid_destination_type # 422: destination type not bark/ntfy/webhook
+    - invalid_destination_config # 422: destination config missing required fields
+  events:
+    - cursor_expired           # 410: replay cursor older than retention
+  push:
+    - invalid_device           # 422
+    - invalid_endpoint         # 422: subscription endpoint failed SSRF checks
+    - encryption_unavailable   # 422: secretbox key not configured
+tags:
+  - name: Health
+  - name: Session
+  - name: Stats
+  - name: Messages
+  - name: Channels
+  - name: Devices
+  - name: Push
+  - name: Events
+  - name: Realtime
+security:
+  - DashboardSession: []
+paths:
+  /healthz:
+    get:
+      tags: [Health]
+      operationId: liveness
+      security: []
+      summary: Liveness probe
+      responses:
+        '200':
+          description: Process is alive
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HealthResponse'}
+  /readyz:
+    get:
+      tags: [Health]
+      operationId: readiness
+      security: []
+      summary: Readiness probe
+      responses:
+        '200':
+          description: Ready to serve traffic
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HealthResponse'}
+        '503':
+          description: Not ready
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+  /api/v1/session:
+    get:
+      tags: [Session]
+      operationId: getSession
+      summary: Get current single-user session
+      responses:
+        '200':
+          description: Current session
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SessionResponse'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+    delete:
+      tags: [Session]
+      operationId: logout
+      summary: End current session
+      responses:
+        '204': {description: Session ended}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/v1/stats:
+    get:
+      tags: [Stats]
+      operationId: getStats
+      summary: Get inbox counters
+      responses:
+        '200':
+          description: Inbox statistics
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/DataResponse'}
+                  - type: object
+                    properties:
+                      data: {$ref: '#/components/schemas/Stats'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/v1/messages:
+    get:
+      tags: [Messages]
+      operationId: listMessages
+      summary: List messages
+      description: |
+        Stable ordering is created_at DESC, id DESC. The opaque cursor encodes
+        the last returned sort tuple and filter fingerprint. Do not construct
+        or inspect cursors on the client. `status` filters global message state.
+      parameters:
+        - {$ref: '#/components/parameters/Limit'}
+        - {$ref: '#/components/parameters/Cursor'}
+        - name: status
+          in: query
+          schema: {$ref: '#/components/schemas/MessageStatus'}
+        - name: priority
+          in: query
+          schema: {$ref: '#/components/schemas/Priority'}
+        - name: channel
+          in: query
+          schema: {type: string, minLength: 1, maxLength: 64}
+        - name: starred
+          in: query
+          schema: {type: boolean}
+        - name: q
+          in: query
+          description: Search title and body
+          schema: {type: string, maxLength: 200}
+        - name: created_after
+          in: query
+          schema: {type: string, format: date-time}
+        - name: created_before
+          in: query
+          schema: {type: string, format: date-time}
+      responses:
+        '200':
+          description: Message page
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/ListResponse'}
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: {$ref: '#/components/schemas/Message'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+    post:
+      tags: [Messages]
+      operationId: createMessage
+      summary: Create a message from an integration
+      description: |
+        Requires a channel token, not a dashboard session. The channel and
+        sender label are derived from the token and MUST NOT be accepted from
+        the request body. `channel` remains accepted for one compatibility
+        window only when it equals the token's channel slug (409
+        `channel_conflict` otherwise). Reusing an Idempotency-Key with the same
+        request returns the original result; reusing it with a different
+        request returns 409.
+      security:
+        - ChannelToken: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Client-generated key, scoped to the authenticated channel token
+          schema: {type: string, minLength: 8, maxLength: 128}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateMessageRequest'}
+      responses:
+        '201':
+          description: Message created
+          headers:
+            Location:
+              schema: {type: string}
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/DataResponse'}
+                  - type: object
+                    properties:
+                      data: {$ref: '#/components/schemas/Message'}
+        '200':
+          description: Idempotent replay of the original creation
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/DataResponse'}
+                  - type: object
+                    properties:
+                      data: {$ref: '#/components/schemas/Message'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+  /api/v1/messages/{message_id}:
+    parameters:
+      - name: message_id
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/UUID'}
+    get:
+      tags: [Messages]
+      operationId: getMessage
+      summary: Get a message
+      responses:
+        '200':
+          description: Message
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/DataResponse'}
+                  - type: object
+                    properties:
+                      data: {$ref: '#/components/schemas/Message'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+    patch:
+      tags: [Messages]
+      operationId: updateMessage
+      summary: Update global message state and presentation fields
+      description: |
+        At least one field is required. `status` transitions are:
+        unread -> read; read -> unread; unread/read -> archived;
+        archived -> unread or read. `archived` is not a deletion marker.
+        `read_at` and `archived_at` are maintained by the server.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/UpdateMessageRequest'}
+      responses:
+        '200':
+          description: Updated message
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/DataResponse'}
+                  - type: object
+                    properties:
+                      data: {$ref: '#/components/schemas/Message'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+    delete:
+      tags: [Messages]
+      operationId: deleteMessage
+      summary: Soft-delete a message
+      description: Deleted messages are excluded from normal list and event replay APIs.
+      responses:
+        '204': {description: Message soft-deleted}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/messages/{message_id}/replies:
+    parameters:
+      - name: message_id
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/UUID'}
+    post:
+      tags: [Messages]
+      operationId: createReply
+      summary: Reply to a message
+      description: |
+        v2.1. Accepts EITHER a channel Bearer token (author_kind=agent,
+        author_label is the token label snapshot) OR a dashboard session
+        (author_kind=user; session writes require the standard double-submit
+        CSRF headers). Replies never fan out to delivery destinations or Web
+        Push and never appear in the inbox list. An agent reply flips a read
+        parent back to unread so the thread resurfaces. Emits a
+        `message.replied` event with aggregate = the parent message.
+      security:
+        - ChannelToken: []
+        - DashboardSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateReplyRequest'}
+      responses:
+        '201':
+          description: Reply created
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/DataResponse'}
+                  - type: object
+                    properties:
+                      data: {$ref: '#/components/schemas/Reply'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+    get:
+      tags: [Messages]
+      operationId: listReplies
+      summary: List replies of a message
+      description: |
+        v2.1. Same authentication as createReply. Stable order is
+        created_at ASC, id ASC; opaque cursor; unknown or soft-deleted parent
+        returns 404.
+      security:
+        - ChannelToken: []
+        - DashboardSession: []
+      parameters:
+        - {$ref: '#/components/parameters/Limit'}
+        - name: cursor
+          in: query
+          schema: {type: string}
+      responses:
+        '200':
+          description: Reply page
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/ListResponse'}
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: {$ref: '#/components/schemas/Reply'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/channels:
+    get:
+      tags: [Channels]
+      operationId: listChannels
+      summary: List channels
+      responses:
+        '200':
+          description: Channels
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/DataResponse'}
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: {$ref: '#/components/schemas/Channel'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+    post:
+      tags: [Channels]
+      operationId: createChannel
+      summary: Create channel
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateChannelRequest'}
+      responses:
+        '201':
+          description: Channel created with its destinations and optional sender token
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/DataResponse'}
+                  - type: object
+                    properties:
+                      data: {$ref: '#/components/schemas/ChannelDetail'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /api/v1/channels/{channel_id}:
+    parameters:
+      - name: channel_id
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/UUID'}
+    get:
+      tags: [Channels]
+      operationId: getChannel
+      summary: Get a channel with its destinations
+      responses:
+        '200':
+          description: Channel detail
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/DataResponse'}
+                  - type: object
+                    properties:
+                      data: {$ref: '#/components/schemas/ChannelDetail'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+    patch:
+      tags: [Channels]
+      operationId: updateChannel
+      summary: Update channel
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/UpdateChannelRequest'}
+      responses:
+        '200':
+          description: Updated channel
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/DataResponse'}
+                  - type: object
+                    properties:
+                      data: {$ref: '#/components/schemas/Channel'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+    delete:
+      tags: [Channels]
+      operationId: deleteChannel
+      summary: Delete channel
+      description: Reject deletion while active messages reference the channel, unless reassigned first.
+      responses:
+        '204': {description: Channel deleted}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /api/v1/channels/{channel_id}/tokens:
+    parameters:
+      - name: channel_id
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/UUID'}
+    get:
+      tags: [Channels]
+      operationId: listChannelTokens
+      summary: List sender tokens for a channel
+      responses:
+        '200':
+          description: Channel tokens
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/DataResponse'}
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: {$ref: '#/components/schemas/ChannelToken'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+    post:
+      tags: [Channels]
+      operationId: createChannelToken
+      summary: Issue a sender token
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateChannelTokenRequest'}
+      responses:
+        '201':
+          description: Token issued. The plaintext key is returned only once.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/DataResponse'}
+                  - type: object
+                    properties:
+                      data: {$ref: '#/components/schemas/CreatedChannelToken'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+  /api/v1/channels/{channel_id}/tokens/{token_id}:
+    parameters:
+      - name: channel_id
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/UUID'}
+      - name: token_id
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/UUID'}
+    delete:
+      tags: [Channels]
+      operationId: revokeChannelToken
+      summary: Revoke a sender token
+      responses:
+        '204': {description: Token revoked}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/channels/{channel_id}/tokens/{token_id}/rotate:
+    parameters:
+      - name: channel_id
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/UUID'}
+      - name: token_id
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/UUID'}
+    post:
+      tags: [Channels]
+      operationId: rotateChannelToken
+      summary: Rotate a sender token
+      responses:
+        '200':
+          description: New plaintext key, returned only once
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/DataResponse'}
+                  - type: object
+                    properties:
+                      data: {$ref: '#/components/schemas/CreatedChannelToken'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/channels/{channel_id}/destinations:
+    parameters:
+      - name: channel_id
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/UUID'}
+    get:
+      tags: [Channels]
+      operationId: listChannelDestinations
+      summary: List delivery destinations
+      responses:
+        '200':
+          description: Channel destinations
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/DataResponse'}
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: {$ref: '#/components/schemas/ChannelDestination'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+    post:
+      tags: [Channels]
+      operationId: createChannelDestination
+      summary: Add a delivery destination
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateChannelDestinationRequest'}
+      responses:
+        '201':
+          description: Destination created
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/DataResponse'}
+                  - type: object
+                    properties:
+                      data: {$ref: '#/components/schemas/ChannelDestination'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+  /api/v1/channels/{channel_id}/destinations/{destination_id}:
+    parameters:
+      - name: channel_id
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/UUID'}
+      - name: destination_id
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/UUID'}
+    patch:
+      tags: [Channels]
+      operationId: updateChannelDestination
+      summary: Update a destination. Redacted config values ("***") are ignored.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/UpdateChannelDestinationRequest'}
+      responses:
+        '200':
+          description: Updated destination
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/DataResponse'
+                  - type: object
+                    properties:
+                      data: {$ref: '#/components/schemas/ChannelDestination'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+    delete:
+      tags: [Channels]
+      operationId: deleteChannelDestination
+      summary: Delete a destination
+      responses:
+        '204': {description: Destination deleted}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/channels/{channel_id}/destinations/{destination_id}/test:
+    parameters:
+      - name: channel_id
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/UUID'}
+      - name: destination_id
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/UUID'}
+    post:
+      tags: [Channels]
+      operationId: testChannelDestination
+      summary: Send a test notification through a destination
+      responses:
+        '200':
+          description: Test delivered
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/DataResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [success, message]
+                        properties:
+                          success: {type: boolean}
+                          message: {type: string}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+  /api/v1/devices:
+    get:
+      tags: [Devices]
+      operationId: listDevices
+      summary: List registered devices
+      responses:
+        '200':
+          description: Devices
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/DataResponse'}
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: {$ref: '#/components/schemas/Device'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/v1/devices/register:
+    post:
+      tags: [Devices]
+      operationId: registerDevice
+      summary: Register or refresh the current browser device
+      description: Device identity is established by the session and a client-generated installation ID.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RegisterDeviceRequest'}
+      responses:
+        '200':
+          description: Existing device refreshed
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/DataResponse'}
+                  - type: object
+                    properties:
+                      data: {$ref: '#/components/schemas/Device'}
+        '201':
+          description: Device registered
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/DataResponse'}
+                  - type: object
+                    properties:
+                      data: {$ref: '#/components/schemas/Device'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/v1/devices/{device_id}:
+    parameters:
+      - name: device_id
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/UUID'}
+    patch:
+      tags: [Devices]
+      operationId: updateDevice
+      summary: Update a device name, identifier or minimum priority
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/UpdateDeviceRequest'}
+      responses:
+        '200':
+          description: Updated device
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/DataResponse'}
+                  - type: object
+                    properties:
+                      data: {$ref: '#/components/schemas/Device'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+    delete:
+      tags: [Devices]
+      operationId: revokeDevice
+      summary: Revoke a device and its push subscriptions
+      responses:
+        '204': {description: Device revoked}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/devices/{device_id}/fcm:
+    parameters:
+      - name: device_id
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/UUID'}
+    delete:
+      tags: [Devices]
+      operationId: unregisterDeviceFCM
+      summary: Unregister the device's FCM push token (logout/uninstall)
+      description: Clears the stored registration token; delivery stops. The device row itself is kept.
+      responses:
+        '200':
+          description: FCM token cleared
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/DataResponse'}
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [id, fcm_enabled]
+                        properties:
+                          id: {$ref: '#/components/schemas/UUID'}
+                          fcm_enabled: {type: boolean, enum: [false]}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/push/vapid-public-key:
+    get:
+      tags: [Push]
+      operationId: getVapidPublicKey
+      summary: Get VAPID public key
+      responses:
+        '200':
+          description: VAPID public key
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/DataResponse'}
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [public_key]
+                        properties:
+                          public_key: {type: string}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/v1/push/subscriptions:
+    post:
+      tags: [Push]
+      operationId: upsertPushSubscription
+      summary: Register or update a Web Push subscription
+      description: |
+        Endpoint must be HTTPS. The server validates the endpoint host and
+        resolved addresses to mitigate SSRF. Push endpoints are never fetched
+        from client-controlled redirects.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/UpsertPushSubscriptionRequest'}
+      responses:
+        '201':
+          description: Subscription registered
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/DataResponse'}
+                  - type: object
+                    properties:
+                      data: {$ref: '#/components/schemas/PushSubscription'}
+        '200':
+          description: Subscription updated
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/DataResponse'}
+                  - type: object
+                    properties:
+                      data: {$ref: '#/components/schemas/PushSubscription'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+    get:
+      tags: [Push]
+      operationId: listPushSubscriptions
+      summary: List push subscriptions
+      responses:
+        '200':
+          description: Push subscriptions
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/DataResponse'}
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: {$ref: '#/components/schemas/PushSubscription'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/v1/push/subscriptions/{subscription_id}:
+    delete:
+      tags: [Push]
+      operationId: deletePushSubscription
+      summary: Delete a push subscription
+      parameters:
+        - name: subscription_id
+          in: path
+          required: true
+          schema: {$ref: '#/components/schemas/UUID'}
+      responses:
+        '204': {description: Subscription deleted}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/events:
+    get:
+      tags: [Events]
+      operationId: replayEvents
+      summary: Replay persisted events after a global sequence
+      description: |
+        Events are ordered by global sequence ascending. Sequence values are
+        globally unique and monotonically allocated, but may contain gaps.
+        The client must not infer missing events from integer gaps. If the
+        requested cursor is older than retained history, return 410 and the
+        client must perform a full REST resync. `through_sequence` is a
+        high-watermark supplied by the server for race-free WS handoff.
+      parameters:
+        - name: after_sequence
+          in: query
+          required: true
+          schema: {type: integer, format: int64, minimum: 0}
+        - name: through_sequence
+          in: query
+          description: Optional fixed high-watermark used during WS resume
+          schema: {type: integer, format: int64, minimum: 0}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 500, default: 200}
+      responses:
+        '200':
+          description: Event page
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/ListResponse'}
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: {$ref: '#/components/schemas/EventEnvelope'}
+                      meta:
+                        allOf:
+                          - {$ref: '#/components/schemas/PageMeta'}
+                          - type: object
+                            properties:
+                              latest_sequence: {type: integer, format: int64}
+                              through_sequence: {type: integer, format: int64}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '410':
+          description: Requested event cursor has expired; full resync required
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+  /api/v1/ws-ticket:
+    post:
+      tags: [Realtime]
+      operationId: createWebSocketTicket
+      summary: Issue a short-lived WebSocket ticket
+      description: Ticket is single-use, short-lived, and scoped to realtime access. Do not put long-lived API keys in URLs.
+      responses:
+        '201':
+          description: Ticket issued
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/DataResponse'}
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [ticket, expires_at]
+                        properties:
+                          ticket: {type: string}
+                          expires_at: {type: string, format: date-time}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/v1/ws:
+    get:
+      tags: [Realtime]
+      operationId: connectWebSocket
+      summary: Connect to the Pulse realtime stream
+      description: |
+        Upgrade this request to WebSocket and provide the short-lived, single-use
+        ticket returned by POST /api/v1/ws-ticket as the `ticket` query parameter.
+        Tickets expire after 60 seconds. Redact the ticket query value from access logs.
+      security: []
+      parameters:
+        - name: ticket
+          in: query
+          required: true
+          schema: {type: string, minLength: 1}
+      responses:
+        '101': {description: WebSocket connection established}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/v1/settings:
+    get:
+      tags: [Stats]
+      operationId: getSettings
+      summary: Get user-level settings
+      responses:
+        '200':
+          description: Settings
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/DataResponse'}
+                  - type: object
+                    properties:
+                      data: {$ref: '#/components/schemas/Settings'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+    patch:
+      tags: [Stats]
+      operationId: updateSettings
+      summary: Update user-level settings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/UpdateSettingsRequest'}
+      responses:
+        '200':
+          description: Updated settings
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/DataResponse'}
+                  - type: object
+                    properties:
+                      data: {$ref: '#/components/schemas/Settings'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+components:
+  securitySchemes:
+    DashboardSession:
+      type: apiKey
+      in: cookie
+      name: pulse_session
+      description: HttpOnly, Secure, SameSite=Strict session cookie. CSRF protection required for state-changing browser requests; v1.2 convention is the double-submit `pulse_csrf` cookie + `X-CSRF-Token` header (see info.description).
+    CsrfHeader:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+      description: v1.2 CSRF convention (double-submit). Value MUST equal the `pulse_csrf` cookie set by session establishment / GET /api/v1/session. Required on POST/PATCH/DELETE dashboard requests; mismatch → 400 `csrf_failed`.
+    ChannelToken:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque
+      description: Channel-scoped sender token. Store only a one-way hash server-side; it determines the channel of every message.
+  parameters:
+    Limit:
+      name: limit
+      in: query
+      schema: {type: integer, minimum: 1, maximum: 100, default: 30}
+    Cursor:
+      name: cursor
+      in: query
+      schema: {type: string, minLength: 1, maxLength: 2048}
+  responses:
+    BadRequest:
+      description: Malformed request
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+    Unauthorized:
+      description: Authentication required or invalid
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+    Conflict:
+      description: State or idempotency conflict
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+    Unprocessable:
+      description: Request validation failed
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+    RateLimited:
+      description: Rate limit exceeded
+      headers:
+        Retry-After:
+          schema: {type: integer}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+  schemas:
+    UUID:
+      type: string
+      format: uuid
+    Priority:
+      type: string
+      enum: [low, normal, high, critical]
+    MessageStatus:
+      type: string
+      enum: [unread, read, archived]
+    HealthResponse:
+      type: object
+      required: [status]
+      properties:
+        status: {type: string, enum: [ok, degraded]}
+        version: {type: string}
+    DataResponse:
+      type: object
+      required: [data]
+      properties:
+        data: {}
+        meta: {type: object, additionalProperties: true}
+    ListResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data: {type: array}
+        meta: {$ref: '#/components/schemas/PageMeta'}
+    PageMeta:
+      type: object
+      required: [has_more]
+      properties:
+        next_cursor: {type: [string, 'null']}
+        has_more: {type: boolean}
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, request_id]
+          properties:
+            code: {type: string}
+            message: {type: string}
+            details:
+              type: array
+              items:
+                type: object
+                properties:
+                  field: {type: string}
+                  reason: {type: string}
+                additionalProperties: true
+            request_id: {$ref: '#/components/schemas/UUID'}
+    SessionResponse:
+      allOf:
+        - {$ref: '#/components/schemas/DataResponse'}
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [authenticated, mode]
+              properties:
+                authenticated: {type: boolean}
+                mode: {type: string, const: single}
+    Stats:
+      type: object
+      required: [unread, total, archived]
+      properties:
+        unread: {type: integer, minimum: 0}
+        total: {type: integer, minimum: 0}
+        archived: {type: integer, minimum: 0}
+        critical_unread: {type: integer, minimum: 0}
+    SourceSummary:
+      type: object
+      required: [id, name]
+      properties:
+        id: {$ref: '#/components/schemas/UUID'}
+        name: {type: string}
+    Message:
+      type: object
+      required: [id, title, source, channel, priority, status, starred, reply_count, created_at]
+      properties:
+        id: {$ref: '#/components/schemas/UUID'}
+        title: {type: string, minLength: 1, maxLength: 200}
+        body: {type: [string, 'null'], maxLength: 20000}
+        source: {$ref: '#/components/schemas/SourceSummary'}
+        channel: {type: string, minLength: 1, maxLength: 64}
+        priority: {$ref: '#/components/schemas/Priority'}
+        status: {$ref: '#/components/schemas/MessageStatus'}
+        starred: {type: boolean}
+        dedup_key: {type: [string, 'null'], maxLength: 256}
+        reply_count:
+          type: integer
+          minimum: 0
+          description: v2.1. Number of replies in the thread.
+        payload: {type: object, additionalProperties: true}
+        created_at: {type: string, format: date-time}
+        read_at: {type: [string, 'null'], format: date-time}
+        archived_at: {type: [string, 'null'], format: date-time}
+    Reply:
+      type: object
+      required: [id, message_id, author_kind, author_label, body, created_at]
+      properties:
+        id: {$ref: '#/components/schemas/UUID'}
+        message_id: {$ref: '#/components/schemas/UUID'}
+        author_kind: {type: string, enum: [agent, user]}
+        author_label: {type: string, maxLength: 100}
+        body: {type: string, minLength: 1, maxLength: 20000}
+        created_at: {type: string, format: date-time}
+    CreateReplyRequest:
+      type: object
+      additionalProperties: false
+      required: [body]
+      properties:
+        body: {type: string, minLength: 1, maxLength: 20000}
+    CreateMessageRequest:
+      type: object
+      additionalProperties: false
+      required: [title]
+      properties:
+        title: {type: string, minLength: 1, maxLength: 200}
+        body: {type: string, maxLength: 20000}
+        channel:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: Deprecated compatibility field. When present it MUST equal the token's channel slug (409 `channel_conflict` otherwise); the token determines the channel.
+        priority: {$ref: '#/components/schemas/Priority'}
+        dedup_key: {type: string, maxLength: 256}
+        payload: {type: object, additionalProperties: true}
+    UpdateMessageRequest:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        status: {$ref: '#/components/schemas/MessageStatus'}
+        starred: {type: boolean}
+    Channel:
+      type: object
+      required: [id, slug, name, push_enabled, push_scope, push_device_ids, token_count, destination_count, created_at]
+      properties:
+        id: {$ref: '#/components/schemas/UUID'}
+        slug: {type: string, pattern: '^[a-z0-9][a-z0-9_-]{0,63}$'}
+        name: {type: string, minLength: 1, maxLength: 100}
+        description: {type: [string, 'null'], maxLength: 500}
+        push_enabled: {type: boolean}
+        push_scope: {type: string, enum: [all, selected]}
+        push_device_ids:
+          type: array
+          items: {$ref: '#/components/schemas/UUID'}
+        token_count: {type: integer, minimum: 0}
+        destination_count: {type: integer, minimum: 0}
+        created_at: {type: string, format: date-time}
+    ChannelDetail:
+      type: object
+      required: [channel, destinations]
+      properties:
+        channel: {$ref: '#/components/schemas/Channel'}
+        destinations:
+          type: array
+          items: {$ref: '#/components/schemas/ChannelDestination'}
+        token: {$ref: '#/components/schemas/CreatedChannelToken'}
+    CreateChannelRequest:
+      type: object
+      additionalProperties: false
+      required: [slug, name]
+      properties:
+        slug: {type: string, pattern: '^[a-z0-9][a-z0-9_-]{0,63}$'}
+        name: {type: string, minLength: 1, maxLength: 100}
+        description: {type: string, maxLength: 500}
+        push_enabled: {type: boolean, default: true}
+        push_scope: {type: string, enum: [all, selected], default: all}
+        push_device_ids:
+          type: array
+          items: {$ref: '#/components/schemas/UUID'}
+        destinations:
+          type: array
+          items: {$ref: '#/components/schemas/CreateChannelDestinationRequest'}
+        issue_token: {$ref: '#/components/schemas/CreateChannelTokenRequest'}
+    UpdateChannelRequest:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        name: {type: string, minLength: 1, maxLength: 100}
+        description: {type: string, maxLength: 500}
+        push_enabled: {type: boolean}
+        push_scope: {type: string, enum: [all, selected]}
+        push_device_ids:
+          type: array
+          items: {$ref: '#/components/schemas/UUID'}
+    ChannelToken:
+      type: object
+      required: [id, channel_id, label, key_prefix, created_at]
+      properties:
+        id: {$ref: '#/components/schemas/UUID'}
+        channel_id: {$ref: '#/components/schemas/UUID'}
+        label: {type: string, minLength: 1, maxLength: 100}
+        key_prefix: {type: string}
+        created_at: {type: string, format: date-time}
+        last_used_at: {type: [string, 'null'], format: date-time}
+        revoked_at: {type: [string, 'null'], format: date-time}
+    CreatedChannelToken:
+      allOf:
+        - {$ref: '#/components/schemas/ChannelToken'}
+        - type: object
+          required: [key]
+          properties:
+            key:
+              type: string
+              description: Plaintext sender token shown only once; never stored in plaintext.
+    CreateChannelTokenRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        label: {type: string, minLength: 1, maxLength: 100}
+    ChannelDestination:
+      type: object
+      required: [id, channel_id, name, type, enabled, config, min_priority, created_at, updated_at]
+      properties:
+        id: {$ref: '#/components/schemas/UUID'}
+        channel_id: {$ref: '#/components/schemas/UUID'}
+        name: {type: string, minLength: 1, maxLength: 100}
+        type: {type: string, enum: [bark, ntfy, webhook]}
+        enabled: {type: boolean}
+        config:
+          type: object
+          additionalProperties: true
+          description: Non-secret fields plus redacted secret fields ("***"). Secrets are write-only and never returned in plaintext.
+        min_priority: {$ref: '#/components/schemas/Priority'}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+    CreateChannelDestinationRequest:
+      type: object
+      additionalProperties: false
+      required: [type]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 100}
+        type: {type: string, enum: [bark, ntfy, webhook]}
+        enabled: {type: boolean, default: true}
+        config: {type: object, additionalProperties: true}
+        min_priority: {$ref: '#/components/schemas/Priority'}
+    UpdateChannelDestinationRequest:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        name: {type: string, minLength: 1, maxLength: 100}
+        type: {type: string, enum: [bark, ntfy, webhook]}
+        enabled: {type: boolean}
+        config: {type: object, additionalProperties: true}
+        min_priority: {$ref: '#/components/schemas/Priority'}
+    Device:
+      type: object
+      required: [id, installation_id, name, identifier, platform, enabled, min_priority, last_seen_at, created_at, fcm_enabled]
+      properties:
+        id: {$ref: '#/components/schemas/UUID'}
+        installation_id: {type: string, maxLength: 128}
+        name: {type: string, maxLength: 100}
+        identifier: {type: string, pattern: '^[a-z0-9][a-z0-9_-]{0,63}$'}
+        platform: {type: string, enum: [web, ios_pwa, android_pwa, desktop_pwa, android, ios, unknown]}
+        user_agent: {type: [string, 'null'], maxLength: 500}
+        enabled: {type: boolean}
+        min_priority: {$ref: '#/components/schemas/Priority'}
+        last_seen_at: {type: [string, 'null'], format: date-time}
+        created_at: {type: string, format: date-time}
+        fcm_enabled:
+          type: boolean
+          description: Whether a usable FCM registration token is stored. The token itself is never echoed back.
+    UpdateDeviceRequest:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        name: {type: string, minLength: 1, maxLength: 100}
+        identifier: {type: string, minLength: 1, maxLength: 64, pattern: '^[a-z0-9][a-z0-9_-]{0,63}$'}
+        min_priority: {$ref: '#/components/schemas/Priority'}
+    RegisterDeviceRequest:
+      type: object
+      additionalProperties: false
+      required: [installation_id, name, platform]
+      properties:
+        installation_id: {type: string, minLength: 8, maxLength: 128}
+        name: {type: string, minLength: 1, maxLength: 100}
+        platform: {type: string, enum: [web, ios_pwa, android_pwa, desktop_pwa, android, ios, unknown]}
+        user_agent: {type: string, maxLength: 500}
+        identifier: {type: string, pattern: '^[a-z0-9][a-z0-9_-]{0,63}$'}
+        fcm_token:
+          type: string
+          minLength: 10
+          maxLength: 4096
+          pattern: '^[\x20-\x7e]+$'
+          description: >
+            FCM registration token to register. Re-posting the same
+            installation_id with a new token rotates it and re-arms delivery.
+            Session + CSRF protected; omit for non-FCM devices.
+    PushSubscription:
+      type: object
+      required: [id, device_id, endpoint, created_at]
+      properties:
+        id: {$ref: '#/components/schemas/UUID'}
+        device_id: {$ref: '#/components/schemas/UUID'}
+        endpoint: {type: string, format: uri}
+        expiration_time: {type: [integer, 'null']}
+        created_at: {type: string, format: date-time}
+    UpsertPushSubscriptionRequest:
+      type: object
+      additionalProperties: false
+      required: [device_id, subscription]
+      properties:
+        device_id: {$ref: '#/components/schemas/UUID'}
+        subscription:
+          type: object
+          additionalProperties: false
+          required: [endpoint, keys]
+          properties:
+            endpoint: {type: string, format: uri}
+            expirationTime: {type: [integer, 'null']}
+            keys:
+              type: object
+              additionalProperties: false
+              required: [p256dh, auth]
+              properties:
+                p256dh: {type: string, minLength: 1}
+                auth: {type: string, minLength: 1}
+    EventEnvelope:
+      type: object
+      required: [id, type, version, occurred_at, sequence, aggregate, data]
+      properties:
+        id: {$ref: '#/components/schemas/UUID'}
+        type: {type: string}
+        version: {type: integer, minimum: 1}
+        occurred_at: {type: string, format: date-time}
+        sequence: {type: integer, format: int64, minimum: 1}
+        aggregate:
+          type: object
+          required: [type, id]
+          properties:
+            type: {type: string}
+            id: {$ref: '#/components/schemas/UUID'}
+        data: {type: object, additionalProperties: true}
+    Settings:
+      type: object
+      required: [theme, default_channel, push_enabled]
+      properties:
+        theme: {type: string, enum: [system, light, dark]}
+        default_channel: {type: string}
+        push_enabled: {type: boolean}
+        quiet_hours:
+          type: [object, 'null']
+          properties:
+            enabled: {type: boolean}
+            start: {type: string, pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'}
+            end: {type: string, pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'}
+            timezone: {type: string}
+    UpdateSettingsRequest:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        theme: {type: string, enum: [system, light, dark]}
+        default_channel: {type: string, maxLength: 64}
+        push_enabled: {type: boolean}
+        quiet_hours:
+          type: [object, 'null']
+          properties:
+            enabled: {type: boolean}
+            start: {type: string, pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'}
+            end: {type: string, pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'}
+            timezone: {type: string}

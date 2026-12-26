@@ -1,0 +1,42 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-pulse}
+      POSTGRES_USER: pulse
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pulse-local-dev}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pulse-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pulse -d ${POSTGRES_DB:-pulse}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  pulse:
+    build: .
+    environment:
+      PULSE_HTTP_ADDR: :8080
+      PULSE_DATABASE_URL: postgres://pulse:${POSTGRES_PASSWORD:-pulse-local-dev}@postgres:5432/${POSTGRES_DB:-pulse}?sslmode=disable
+      PULSE_MIGRATIONS_DIR: /app/migrations
+      PULSE_VERSION: ${PULSE_VERSION:-dev}
+      PULSE_LOG_LEVEL: ${PULSE_LOG_LEVEL:-info}
+      PULSE_ALLOWED_ORIGINS: ${PULSE_ALLOWED_ORIGINS:-}
+      PULSE_SESSION_TOKEN: ${PULSE_SESSION_TOKEN:-}
+      PULSE_OIDC_ISSUER: ${PULSE_OIDC_ISSUER:-}
+      PULSE_OIDC_CLIENT_ID: ${PULSE_OIDC_CLIENT_ID:-}
+      PULSE_OIDC_CLIENT_SECRET: ${PULSE_OIDC_CLIENT_SECRET:-}
+      PULSE_OIDC_REDIRECT_URL: ${PULSE_OIDC_REDIRECT_URL:-}
+      PULSE_DATA_ENCRYPTION_KEY: ${PULSE_DATA_ENCRYPTION_KEY:-}
+      PULSE_VAPID_PUBLIC_KEY: ${PULSE_VAPID_PUBLIC_KEY:-}
+      PULSE_VAPID_PRIVATE_KEY: ${PULSE_VAPID_PRIVATE_KEY:-}
+      PULSE_VAPID_SUBJECT: ${PULSE_VAPID_SUBJECT:-mailto:admin@example.com}
+    ports:
+      - "${PULSE_PORT:-8080}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+volumes:
+  pulse-postgres:

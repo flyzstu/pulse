@@ -1,0 +1,13 @@
+DROP TABLE IF EXISTS ws_tickets;
+DROP TABLE IF EXISTS sessions;
+DROP TABLE IF EXISTS user_settings;
+DROP TABLE IF EXISTS delivery_attempts;
+DROP TABLE IF EXISTS outbox_events;
+DROP SEQUENCE IF EXISTS outbox_event_sequence;
+DROP TABLE IF EXISTS push_subscriptions;
+DROP TABLE IF EXISTS devices;
+DROP TABLE IF EXISTS idempotency_records;
+DROP TABLE IF EXISTS messages;
+DROP TABLE IF EXISTS channels;
+DROP TABLE IF EXISTS api_keys;
+DROP TABLE IF EXISTS sources;
