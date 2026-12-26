@@ -444,15 +444,11 @@ func (w *Worker) processDeliveries(ctx context.Context) error {
 }
 
 // resolveClickURL returns the payload's click_url, falling back to the
-// canonical in-app inbox link for the message.
+// canonical in-app inbox link for the message when publicBaseURL is configured.
 func (w *Worker) resolveClickURL(item delivery) string {
 	clickURL := extractClickURL(item.MessagePayload)
-	if clickURL == "" && item.MessageID != nil {
-		base := w.publicBaseURL
-		if base == "" {
-			base = "https://pulse.fly97.fun:8443"
-		}
-		clickURL = base + "/inbox/" + item.MessageID.String()
+	if clickURL == "" && item.MessageID != nil && w.publicBaseURL != "" {
+		clickURL = w.publicBaseURL + "/inbox/" + item.MessageID.String()
 	}
 	return clickURL
 }

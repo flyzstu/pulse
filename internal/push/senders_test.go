@@ -36,7 +36,7 @@ func TestSendBark(t *testing.T) {
 			"sound": "alarm.caf",
 		},
 	}
-	err := SendBark(context.Background(), cfgBytes, "Critical Alert", "Database is down", "critical", "alerts", "https://pulse.fly97.fun:8443/inbox/123", extraPayload)
+	err := SendBark(context.Background(), cfgBytes, "Critical Alert", "Database is down", "critical", "alerts", "https://pulse.example.com/inbox/123", extraPayload)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -46,7 +46,7 @@ func TestSendBark(t *testing.T) {
 	if receivedBody["sound"] != "alarm.caf" {
 		t.Errorf("expected sound alarm.caf, got %v", receivedBody["sound"])
 	}
-	if receivedBody["url"] != "https://pulse.fly97.fun:8443/inbox/123" {
+	if receivedBody["url"] != "https://pulse.example.com/inbox/123" {
 		t.Errorf("expected url in bark payload, got %v", receivedBody["url"])
 	}
 
@@ -91,11 +91,11 @@ func TestSendNtfy(t *testing.T) {
 			},
 		},
 	}
-	err := SendNtfy(context.Background(), cfgBytes, "High Warning", "Memory 90%", "high", "general", "https://pulse.fly97.fun:8443/inbox/123", extraPayload)
+	err := SendNtfy(context.Background(), cfgBytes, "High Warning", "Memory 90%", "high", "general", "https://pulse.example.com/inbox/123", extraPayload)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if receivedBody["click"] != "https://pulse.fly97.fun:8443/inbox/123" {
+	if receivedBody["click"] != "https://pulse.example.com/inbox/123" {
 		t.Errorf("expected click url, got %v", receivedBody["click"])
 	}
 	if actions, ok := receivedBody["actions"].([]any); !ok || len(actions) != 1 {

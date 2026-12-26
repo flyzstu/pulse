@@ -19,7 +19,7 @@ Pulse 是个人通知中心（契约 v2.1）。外部脚本与 AI Agent 通过**
 
 | 变量 | 说明 | 示例 |
 |---|---|---|
-| `PULSE_URL` | Pulse 服务根地址（末尾不加 `/`） | `https://pulse.fly97.fun:8443` |
+| `PULSE_URL` | Pulse 服务根地址（末尾不加 `/`） | `https://pulse.example.com` |
 | `PULSE_TOKEN` | 频道发送令牌（在 Web 控制台「频道 → 管理 → 发送令牌」创建，仅展示一次） | `pch_...` |
 
 > **关键原则：令牌决定频道**。消息会自动进入该令牌绑定的频道，请求体**无需**传 `channel`（也不支持指定 `devices`）。如需定向发送或静音，请在 Pulse 控制台使用对应的专用频道令牌。

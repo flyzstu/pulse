@@ -89,7 +89,7 @@ func TestVapidAuthorizationHeaderMatchesReferenceShape(t *testing.T) {
 	privB64 := base64.RawURLEncoding.EncodeToString(d)
 
 	now := time.Unix(1_700_000_000, 0)
-	header, err := vapidAuthorizationHeader("https://web.push.apple.com/abc", "admin@fly97.fun", pubB64, privB64, now)
+	header, err := vapidAuthorizationHeader("https://web.push.apple.com/abc", "admin@example.com", pubB64, privB64, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func TestVapidAuthorizationHeaderMatchesReferenceShape(t *testing.T) {
 		t.Fatal(err)
 	}
 	claims := string(payload)
-	for _, want := range []string{`"aud":"https://web.push.apple.com"`, `"sub":"mailto:admin@fly97.fun"`, `"exp":1700043200`} {
+	for _, want := range []string{`"aud":"https://web.push.apple.com"`, `"sub":"mailto:admin@example.com"`, `"exp":1700043200`} {
 		if !strings.Contains(claims, want) {
 			t.Fatalf("claims missing %s: %s", want, claims)
 		}

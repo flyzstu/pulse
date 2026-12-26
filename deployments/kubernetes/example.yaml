@@ -1,4 +1,5 @@
-# Pulse backend on fly97 k0s — image from coding registry, DB = existing pgsql-17 StatefulSet.
+# Pulse Kubernetes deployment example (Traefik IngressRoute + PostgreSQL + optional OIDC/FCM).
+# Replace all `example.com`, image registry, and Secret references with your own values.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -14,17 +15,12 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/name: pulse
-        # node-proxy-controller (sb-proxy) watches THIS LABEL: proxied pods
-        # egress via the transparent proxy, letting the push sender reach
-        # services blocked from plain pod egress (fcm.googleapis.com).
-        # Same opt-in as dsh/nanorouter. (An annotation does NOT work.)
-        proxy.example.com/enabled: "true"
     spec:
       securityContext:
         fsGroup: 65532
       containers:
         - name: pulse
-          image: coding.fly97.fun:8443/fly97/pulse:v0.7.1
+          image: ghcr.io/your-org/pulse:latest
           imagePullPolicy: Always
           ports:
             - name: http
@@ -37,10 +33,9 @@ spec:
                 secretKeyRef:
                   name: pulse-secrets
                   key: database-url
-            # OIDC login (Authelia). The client secret and optional allowed
-            # user live in the pulse-secrets Secret; no static session token.
+            # Optional OIDC login (e.g. Authelia / Authentik / Keycloak).
             - name: PULSE_OIDC_ISSUER
-              value: https://sso.fly97.fun:8443
+              value: https://sso.example.com
             - name: PULSE_OIDC_CLIENT_ID
               value: pulse
             - name: PULSE_OIDC_CLIENT_SECRET
@@ -49,11 +44,9 @@ spec:
                   name: pulse-secrets
                   key: oidc-client-secret
             - name: PULSE_OIDC_REDIRECT_URL
-              value: https://pulse.fly97.fun:8443/api/v1/auth/callback
-            # Authelia 4.39 exposes no end_session_endpoint, so sign-out is
-            # local-only; this value takes effect once the IdP supports it.
+              value: https://pulse.example.com/api/v1/auth/callback
             - name: PULSE_OIDC_POST_LOGOUT_REDIRECT_URL
-              value: https://pulse.fly97.fun:8443/
+              value: https://pulse.example.com/
             - name: PULSE_OIDC_SCOPES
               value: "openid profile email groups"
             - name: PULSE_SESSION_TTL_HOURS
@@ -85,15 +78,16 @@ spec:
                   name: pulse-secrets
                   key: allowed-origins
             - name: PULSE_VAPID_SUBJECT
-              value: mailto:admin@fly97.fun
+              value: mailto:admin@example.com
             - name: PULSE_MIGRATIONS_DIR
               value: /app/migrations
             - name: PULSE_VERSION
-              value: v0.7.1
+              value: v0.7.2
             - name: PULSE_LOG_LEVEL
               value: info
+            # Optional FCM HTTP v1 delivery (mount your Firebase service account JSON via Secret).
             - name: PULSE_FCM_PROJECT_ID
-              value: pulse-app-86e82
+              value: your-firebase-project-id
             - name: PULSE_FCM_CREDENTIALS_FILE
               value: /var/run/secrets/pulse-fcm/credentials.json
           volumeMounts:
@@ -123,7 +117,6 @@ spec:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             runAsNonRoot: true
-            # distroless nonroot user is non-numeric; pin the UID so K8s can verify.
             runAsUser: 65532
             runAsGroup: 65532
             capabilities:
@@ -160,24 +153,21 @@ spec:
   entryPoints:
     - https
   routes:
-    # Machine clients (channel bearer tokens) hit /api directly; app-level auth
-    # only, forward-auth would break non-browser senders.
+    # Machine clients (channel bearer tokens) hit /api directly; app-level auth only.
     - kind: Rule
-      match: "Host(`pulse.fly97.fun`) && PathPrefix(`/api`)"
+      match: "Host(`pulse.example.com`) && PathPrefix(`/api`)"
       services:
         - name: pulse
           port: 8080
-    # Background notification images must load after the SSO session expires.
+    # Background notification images must load even after the SSO session expires.
     - kind: Rule
-      match: "Host(`pulse.fly97.fun`) && (Path(`/icons/icon-192.png`) || Path(`/icons/badge-96.png`))"
+      match: "Host(`pulse.example.com`) && (Path(`/icons/icon-192.png`) || Path(`/icons/badge-96.png`))"
       services:
         - name: pulse
           port: 8080
-    # Human UI: Authelia two-factor at the edge.
+    # Human UI (optionally attach an edge forwardAuth middleware such as Authelia).
     - kind: Rule
-      match: "Host(`pulse.fly97.fun`)"
-      middlewares:
-        - name: authelia-forwardauth
+      match: "Host(`pulse.example.com`)"
       services:
         - name: pulse
           port: 8080
