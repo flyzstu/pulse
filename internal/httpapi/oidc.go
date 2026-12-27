@@ -28,6 +28,7 @@ const (
 	csrfCookie          = "pulse_csrf"
 	authLoginPath       = "/api/v1/auth/login"
 	mobileHandoffParam  = "handoff"
+	callbackURIParam    = "callback_uri"
 	mobileHandoffScheme = "pulse://auth/callback"
 	handoffTTL          = 2 * time.Minute
 )
@@ -64,9 +65,10 @@ type oidcState struct {
 	Nonce    string `json:"nonce"`
 	Verifier string `json:"verifier"`
 	Redirect string `json:"redirect"`
-	// Handoff marks a mobile login: the callback does not set browser cookies and
-	// instead redirects a one-time code to the app's custom scheme.
-	Handoff bool `json:"handoff,omitempty"`
+	// Handoff marks a native client login: the callback does not set browser cookies
+	// and instead redirects a one-time code to HandoffURI (or mobileHandoffScheme).
+	Handoff    bool   `json:"handoff,omitempty"`
+	HandoffURI string `json:"handoff_uri,omitempty"`
 }
 
 // RemoteOIDC is the production OIDCClient backed by go-oidc + oauth2.
@@ -224,14 +226,24 @@ func oidcLoginHandler(cfg OIDCConfig, logger *slog.Logger) http.HandlerFunc {
 			return
 		}
 		challenge := base64.RawURLEncoding.EncodeToString(sha256Bytes([]byte(verifier)))
-		handoff := r.URL.Query().Get(mobileHandoffParam) == "android"
+		handoffMode := r.URL.Query().Get(mobileHandoffParam)
 		var payload []byte
-		if handoff {
+		switch handoffMode {
+		case "android":
 			// The app reads a one-time code from the custom-scheme redirect, not a path.
 			payload, err = json.Marshal(oidcState{
 				State: state, Nonce: nonce, Verifier: verifier, Handoff: true,
 			})
-		} else {
+		case "desktop":
+			cbURI := strings.TrimSpace(r.URL.Query().Get(callbackURIParam))
+			if !isSafeLoopbackCallback(cbURI) {
+				writeError(w, r, 400, "invalid_request", "Invalid loopback callback_uri")
+				return
+			}
+			payload, err = json.Marshal(oidcState{
+				State: state, Nonce: nonce, Verifier: verifier, Handoff: true, HandoffURI: cbURI,
+			})
+		default:
 			payload, err = json.Marshal(oidcState{
 				State: state, Nonce: nonce, Verifier: verifier,
 				Redirect: safeRedirect(r.URL.Query().Get("redirect")),
@@ -406,8 +418,12 @@ func oidcCallbackHandler(db *pgxpool.Pool, cfg OIDCConfig, logger *slog.Logger) 
 				return
 			}
 			_, _ = db.Exec(r.Context(), `DELETE FROM auth_handoffs WHERE expires_at < now() - interval '1 day'`)
+			target := mobileHandoffScheme
+			if isSafeLoopbackCallback(state.HandoffURI) {
+				target = state.HandoffURI
+			}
 			w.Header().Set("Cache-Control", "no-store")
-			http.Redirect(w, r, mobileHandoffScheme+"?code="+url.QueryEscape(code), http.StatusFound)
+			http.Redirect(w, r, target+"?code="+url.QueryEscape(code), http.StatusFound)
 			return
 		}
 
@@ -475,6 +491,40 @@ func safeRedirect(raw string) string {
 		return "/"
 	}
 	return u.RequestURI()
+}
+
+// isSafeLoopbackCallback enforces RFC 8252 strict loopback redirect URIs for desktop clients:
+// http://127.0.0.1:<port>/callback or http://[::1]:<port>/callback (ephemeral port 1024..65535).
+func isSafeLoopbackCallback(raw string) bool {
+	if raw == "" {
+		return false
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "http" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return false
+	}
+	if u.Path != "/callback" {
+		return false
+	}
+	host := u.Hostname()
+	if host != "127.0.0.1" && host != "::1" {
+		return false
+	}
+	portStr := u.Port()
+	if portStr == "" {
+		return false
+	}
+	var port int
+	for _, ch := range portStr {
+		if ch < '0' || ch > '9' {
+			return false
+		}
+		port = port*10 + int(ch-'0')
+		if port > 65535 {
+			return false
+		}
+	}
+	return port >= 1024 && port <= 65535
 }
 
 func matchesAllowedUser(allowed string, identity OIDCIdentity) bool {
