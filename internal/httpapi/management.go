@@ -517,9 +517,11 @@ func mergeChannel(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 		"added_tag":           addedTag,
 		"source_deleted":      sourceDeleted,
 	}
-	if err := insertManagementEvent(r, tx, "channel.merged", "channel", targetID, result); err != nil {
-		writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to record merge event")
-		return
+	if movedMessages > 0 {
+		if err := insertManagementEvent(r, tx, "message.updated", "message", uuid.Nil, result); err != nil {
+			writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to record merge event")
+			return
+		}
 	}
 	if err := tx.Commit(r.Context()); err != nil {
 		writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to commit channel merge")
