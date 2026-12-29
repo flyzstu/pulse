@@ -1,7 +1,7 @@
 import { cn } from "@/utils";
 import { CheckCheck, SlidersHorizontal, X } from "lucide-react";
 import { useInbox, type InboxView } from "@/stores/inbox";
-import { useMarkAllRead, useStats } from "@/api/hooks";
+import { useMarkAllRead, useStats, useTags } from "@/api/hooks";
 import { toast } from "@/stores/toasts";
 import { Chip } from "@/components/ui/badge";
 import { useT, type TKey } from "@/i18n";
@@ -27,18 +27,22 @@ export function MobileInboxToolbar({
   const search = useInbox((s) => s.search);
   const channelFilter = useInbox((s) => s.channel);
   const priorityFilter = useInbox((s) => s.priority);
+  const tagFilter = useInbox((s) => s.tag);
+  const setFilters = useInbox((s) => s.setFilters);
+  const tags = useTags(channelFilter !== "all" ? channelFilter : undefined).data ?? [];
   const unread = useStats().data?.unread ?? 0;
   const markAllRead = useMarkAllRead();
 
-  const filtersActive = channelFilter !== "all" || priorityFilter !== "all" || search !== "";
+  const filtersActive = channelFilter !== "all" || priorityFilter !== "all" || tagFilter !== "all" || search !== "";
   const filterDotActive = channelFilter !== "all" || priorityFilter !== "all";
 
   const handleMarkAllRead = () => {
     const input =
-      channelFilter !== "all" || priorityFilter !== "all"
+      channelFilter !== "all" || priorityFilter !== "all" || tagFilter !== "all"
         ? {
             channel: channelFilter !== "all" ? channelFilter : undefined,
             priority: priorityFilter !== "all" ? priorityFilter : undefined,
+            tag: tagFilter !== "all" ? tagFilter : undefined,
           }
         : undefined;
     markAllRead.mutate(input, {
@@ -100,6 +104,21 @@ export function MobileInboxToolbar({
         >
           {t("mobile.filterAria")}
         </Chip>
+
+        {tags.slice(0, 12).map((item) => {
+          const selected = tagFilter === item.tag;
+          return (
+            <Chip
+              key={item.tag}
+              selected={selected}
+              onClick={() => setFilters({ tag: selected ? "all" : item.tag })}
+              className="min-h-11 shrink-0 px-3"
+            >
+              #{item.tag}
+              {item.unread > 0 ? ` ${item.unread}` : ""}
+            </Chip>
+          );
+        })}
 
         {view === "unread" && unread > 0 ? (
           <Chip

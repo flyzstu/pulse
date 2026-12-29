@@ -1,5 +1,5 @@
 import { NavLink } from "react-router";
-import { Activity, Inbox, MonitorSmartphone, Settings, Tags, type LucideIcon } from "lucide-react";
+import { Activity, Inbox, MonitorSmartphone, Settings, type LucideIcon } from "lucide-react";
 import { cn } from "@/utils";
 import { useStats } from "@/api/hooks";
 import { useT } from "@/i18n";
@@ -20,14 +20,13 @@ export function MobileTabBar() {
   const tabs: Tab[] = [
     { to: "/inbox", label: t("nav.inbox"), icon: Inbox, badge: unread },
     { to: "/overview", label: t("nav.overview"), icon: Activity },
-    { to: "/channels", label: t("ch.title"), icon: Tags },
     { to: "/devices", label: t("nav.devices"), icon: MonitorSmartphone },
     { to: "/settings", label: t("nav.settings"), icon: Settings },
   ];
 
   return (
     <nav className="fixed inset-x-0 bottom-0 z-30 bg-surface-container pb-safe">
-      <ul className="grid grid-cols-5">
+      <ul className="grid grid-cols-4">
         {tabs.map((tab) => (
           <li key={tab.to}>
             <NavLink to={tab.to} end={tab.end} className="block">

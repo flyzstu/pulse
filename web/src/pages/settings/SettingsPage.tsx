@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { BellRing, KeyRound, Monitor, Moon, ShieldCheck, Smartphone, Sun } from "lucide-react";
+import { useNavigate } from "react-router";
+import { BellRing, ChevronRight, KeyRound, Monitor, Moon, ShieldCheck, Smartphone, Sun, Tags } from "lucide-react";
 import { PageHeader, PageBody } from "@/components/layout/PageHeader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -28,6 +29,7 @@ const BASE_TIMEZONES = Array.from(
 
 export function SettingsPage() {
   const t = useT();
+  const navigate = useNavigate();
   const settings = useServerSettings();
   const updateSettings = useUpdateServerSettings();
   const channels = useChannels().data ?? [];
@@ -75,6 +77,30 @@ export function SettingsPage() {
       <PageHeader title={t("set.title")} description={t("set.desc")} />
 
       <div className="mt-4 space-y-6">
+        {/* ---------------------------- channels shortcut (mobile 4-tab) ---------------------------- */}
+        <section className="md:hidden">
+          <SectionCard>
+            <button
+              type="button"
+              onClick={() => void navigate("/channels")}
+              className="flex w-full items-center justify-between gap-3 text-left"
+            >
+              <span className="flex min-w-0 items-center gap-3">
+                <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary-container text-on-primary-container">
+                  <Tags className="size-5" aria-hidden="true" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-title-sm text-on-surface">{t("ch.title")}</span>
+                  <span className="block truncate text-body-sm text-on-surface-variant">
+                    {channels.map((c) => c.slug).join(" · ") || t("ch.subtitle")}
+                  </span>
+                </span>
+              </span>
+              <ChevronRight className="size-5 shrink-0 text-on-surface-variant" aria-hidden="true" />
+            </button>
+          </SectionCard>
+        </section>
+
         {/* ---------------------------- server settings ---------------------------- */}
         <section>
           <h2 className="mb-2 px-1 text-label-lg text-primary">{t("set.serverSection")}</h2>
