@@ -12,6 +12,7 @@ export function useInboxParams(): MessageListParams {
   const search = useInbox((s) => s.search);
   const channel = useInbox((s) => s.channel);
   const priority = useInbox((s) => s.priority);
+  const tag = useInbox((s) => s.tag);
   const debouncedSearch = useDebouncedValue(search, 260);
 
   return useMemo(() => {
@@ -22,8 +23,9 @@ export function useInboxParams(): MessageListParams {
     if (view === "starred") params.starred = true;
     if (channel !== "all") params.channel = channel;
     if (priority !== "all") params.priority = priority as MessageListParams["priority"];
+    if (tag !== "all") params.tag = tag;
     const q = debouncedSearch.trim();
     if (q) params.q = q.slice(0, 200);
     return params;
-  }, [view, debouncedSearch, channel, priority]);
+  }, [view, debouncedSearch, channel, priority, tag]);
 }

@@ -186,6 +186,19 @@ export const MessageListItem = memo(function MessageListItem({
             >
               {channelName}
             </span>
+            {(message.tags ?? []).slice(0, 3).map((tag) => (
+              <span
+                key={tag}
+                className={cn(
+                  "shrink-0 rounded-full px-1.5 py-0 text-[10px] leading-4",
+                  selected
+                    ? "bg-on-secondary-container/15 text-on-secondary-container"
+                    : "bg-primary-container/60 text-on-primary-container",
+                )}
+              >
+                #{tag}
+              </span>
+            ))}
             <span className="ml-auto flex shrink-0 items-center gap-1.5">
               {archived && (
                 <span className={cn("text-label-sm", selected ? "text-on-secondary-container/80" : "text-on-surface-variant")}>

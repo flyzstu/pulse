@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -31,11 +33,18 @@ type message struct {
 	Status     string         `json:"status"`
 	Starred    bool           `json:"starred"`
 	DedupKey   *string        `json:"dedup_key"`
+	Tags       []string       `json:"tags"`
 	ReplyCount int64          `json:"reply_count"`
 	Payload    map[string]any `json:"payload"`
 	CreatedAt  time.Time      `json:"created_at"`
 	ReadAt     *time.Time     `json:"read_at"`
 	ArchivedAt *time.Time     `json:"archived_at"`
+}
+
+type tagSummary struct {
+	Tag    string `json:"tag"`
+	Total  int64  `json:"total"`
+	Unread int64  `json:"unread"`
 }
 
 type sourceSummary struct {
@@ -49,6 +58,7 @@ type createMessageRequest struct {
 	Channel  string         `json:"channel,omitempty"`
 	Priority string         `json:"priority,omitempty"`
 	DedupKey *string        `json:"dedup_key,omitempty"`
+	Tags     []string       `json:"tags,omitempty"`
 	Payload  map[string]any `json:"payload,omitempty"`
 }
 
@@ -60,6 +70,7 @@ type updateMessageRequest struct {
 type markAllReadRequest struct {
 	Channel  string `json:"channel,omitempty"`
 	Priority string `json:"priority,omitempty"`
+	Tag      string `json:"tag,omitempty"`
 }
 
 func createMessage(db *pgxpool.Pool, fcmEnabled bool, w http.ResponseWriter, r *http.Request) {
@@ -130,9 +141,9 @@ func createMessage(db *pgxpool.Pool, fcmEnabled bool, w http.ResponseWriter, r *
 
 	var createdID uuid.UUID
 	err = tx.QueryRow(r.Context(),
-		`INSERT INTO messages (channel_id, token_id, source_label, title, body, priority, dedup_key, payload)
-		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
-		identity.ChannelID, identity.TokenID, identity.Label, req.Title, req.Body, req.Priority, req.DedupKey, req.Payload).Scan(&createdID)
+		`INSERT INTO messages (channel_id, token_id, source_label, title, body, priority, dedup_key, tags, payload)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+		identity.ChannelID, identity.TokenID, identity.Label, req.Title, req.Body, req.Priority, req.DedupKey, req.Tags, req.Payload).Scan(&createdID)
 	if err != nil {
 		writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to create message")
 		return
@@ -183,7 +194,69 @@ func validateCreateMessage(req *createMessageRequest) error {
 	if req.DedupKey != nil && len(*req.DedupKey) > 256 {
 		return errors.New("dedup_key must not exceed 256 characters")
 	}
+	normalizedTags, err := normalizeTags(req.Tags)
+	if err != nil {
+		return err
+	}
+	req.Tags = normalizedTags
 	return nil
+}
+
+const (
+	maxTagsPerMessage = 10
+	maxTagRunes       = 32
+)
+
+func normalizeSingleTag(raw string) (string, error) {
+	t := strings.TrimSpace(raw)
+	t = strings.TrimLeft(t, "#")
+	t = strings.ToLower(strings.TrimSpace(t))
+	if t == "" {
+		return "", nil
+	}
+	if utf8.RuneCountInString(t) > maxTagRunes {
+		return "", errors.New("each tag must not exceed 32 characters")
+	}
+	for _, r := range t {
+		if unicode.IsControl(r) || unicode.IsSpace(r) || r == ',' {
+			return "", errors.New("tag contains invalid characters")
+		}
+	}
+	return t, nil
+}
+
+func normalizeTags(raw []string) ([]string, error) {
+	if len(raw) == 0 {
+		return []string{}, nil
+	}
+	seen := make(map[string]struct{}, len(raw))
+	out := make([]string, 0, len(raw))
+	for _, item := range raw {
+		t, err := normalizeSingleTag(item)
+		if err != nil {
+			return nil, err
+		}
+		if t == "" {
+			continue
+		}
+		if _, dup := seen[t]; dup {
+			continue
+		}
+		seen[t] = struct{}{}
+		out = append(out, t)
+		if len(out) > maxTagsPerMessage {
+			return nil, errors.New("tags must not exceed 10 items")
+		}
+	}
+	return out, nil
+}
+
+func parseTagFilter(raw string) ([]string, error) {
+	if strings.TrimSpace(raw) == "" {
+		return nil, nil
+	}
+	parts := strings.Split(raw, ",")
+	return normalizeTags(parts)
 }
 
 func listMessages(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
@@ -194,14 +267,24 @@ func listMessages(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for key := range values {
-		if !contains([]string{"limit", "cursor", "status", "priority", "channel", "starred", "q", "created_after", "created_before"}, key) {
+		if !contains([]string{"limit", "cursor", "status", "priority", "channel", "tag", "starred", "q", "created_after", "created_before"}, key) {
 			writeError(w, r, http.StatusBadRequest, "invalid_query", "Unknown message list parameter")
 			return
 		}
 	}
 	filter := map[string]string{}
-	for _, name := range []string{"status", "priority", "channel", "starred", "q", "created_after", "created_before"} {
+	for _, name := range []string{"status", "priority", "channel", "tag", "starred", "q", "created_after", "created_before"} {
 		filter[name] = values.Get(name)
+	}
+	filterTags, err := parseTagFilter(filter["tag"])
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "invalid_tag", err.Error())
+		return
+	}
+	if len(filterTags) > 0 {
+		filter["tag"] = strings.Join(filterTags, ",")
+	} else {
+		filter["tag"] = ""
 	}
 	if filter["status"] != "" && !contains([]string{"unread", "read", "archived"}, filter["status"]) {
 		writeError(w, r, http.StatusBadRequest, "invalid_status", "Invalid status")
@@ -247,7 +330,7 @@ func listMessages(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 		}
 		before, beforeID = payload.CreatedAt, payload.ID
 	}
-	query := `SELECT m.id,m.title,m.body,m.token_id,m.source_label,c.slug,m.priority,m.status,m.starred,m.dedup_key,(SELECT count(*) FROM message_replies r WHERE r.message_id=m.id),m.payload,m.created_at,m.read_at,m.archived_at FROM messages m JOIN channels c ON c.id=m.channel_id WHERE m.deleted_at IS NULL`
+	query := `SELECT m.id,m.title,m.body,m.token_id,m.source_label,c.slug,m.priority,m.status,m.starred,m.dedup_key,m.tags,(SELECT count(*) FROM message_replies r WHERE r.message_id=m.id),m.payload,m.created_at,m.read_at,m.archived_at FROM messages m JOIN channels c ON c.id=m.channel_id WHERE m.deleted_at IS NULL`
 	args := []any{}
 	add := func(condition string, value any) {
 		args = append(args, value)
@@ -261,6 +344,9 @@ func listMessages(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 	}
 	if filter["channel"] != "" {
 		add("c.slug=$%d", filter["channel"])
+	}
+	if len(filterTags) > 0 {
+		add("m.tags @> $%d::text[]", filterTags)
 	}
 	if filter["starred"] != "" {
 		starred, _ := strconv.ParseBool(filter["starred"])
@@ -436,6 +522,11 @@ func markAllMessagesRead(db *pgxpool.Pool, w http.ResponseWriter, r *http.Reques
 		writeError(w, r, http.StatusUnprocessableEntity, "validation_failed", "Invalid priority")
 		return
 	}
+	reqTags, err := parseTagFilter(req.Tag)
+	if err != nil {
+		writeError(w, r, http.StatusUnprocessableEntity, "validation_failed", err.Error())
+		return
+	}
 
 	tx, err := db.Begin(r.Context())
 	if err != nil {
@@ -454,6 +545,10 @@ func markAllMessagesRead(db *pgxpool.Pool, w http.ResponseWriter, r *http.Reques
 		args = append(args, req.Priority)
 		conditions = append(conditions, fmt.Sprintf("priority=$%d", len(args)))
 	}
+	if len(reqTags) > 0 {
+		args = append(args, reqTags)
+		conditions = append(conditions, fmt.Sprintf("tags @> $%d::text[]", len(args)))
+	}
 	query := "UPDATE messages SET status='read', read_at=COALESCE(read_at, now()), updated_at=now() WHERE " + strings.Join(conditions, " AND ")
 	tag, err := tx.Exec(r.Context(), query, args...)
 	if err != nil {
@@ -468,6 +563,9 @@ func markAllMessagesRead(db *pgxpool.Pool, w http.ResponseWriter, r *http.Reques
 		}
 		if req.Priority != "" {
 			payload["priority"] = req.Priority
+		}
+		if len(reqTags) > 0 {
+			payload["tag"] = strings.Join(reqTags, ",")
 		}
 		if err := insertOutbox(r, tx, "message.read", "message", uuid.Nil, payload); err != nil {
 			writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to record message event")
@@ -544,16 +642,71 @@ type messageQuerier interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
 }
 
+func listTags(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
+	values := r.URL.Query()
+	for key := range values {
+		if !contains([]string{"limit", "channel"}, key) {
+			writeError(w, r, http.StatusBadRequest, "invalid_query", "Unknown tag list parameter")
+			return
+		}
+	}
+	limit, err := parseLimit(values.Get("limit"), 100, 200)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "invalid_limit", "limit must be between 1 and 200")
+		return
+	}
+	channel := strings.TrimSpace(values.Get("channel"))
+	if len(channel) > 64 {
+		writeError(w, r, http.StatusBadRequest, "invalid_filter", "channel exceeds the contract limit")
+		return
+	}
+	query := `SELECT t.tag, count(*)::bigint AS total, count(*) FILTER (WHERE m.status='unread')::bigint AS unread
+		FROM messages m
+		JOIN channels c ON c.id = m.channel_id
+		CROSS JOIN LATERAL unnest(m.tags) AS t(tag)
+		WHERE m.deleted_at IS NULL`
+	args := []any{}
+	if channel != "" {
+		args = append(args, channel)
+		query += fmt.Sprintf(" AND c.slug=$%d", len(args))
+	}
+	args = append(args, limit)
+	query += fmt.Sprintf(" GROUP BY t.tag ORDER BY unread DESC, total DESC, t.tag ASC LIMIT $%d", len(args))
+	rows, err := db.Query(r.Context(), query, args...)
+	if err != nil {
+		writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to list tags")
+		return
+	}
+	defer rows.Close()
+	items := []tagSummary{}
+	for rows.Next() {
+		var item tagSummary
+		if err := rows.Scan(&item.Tag, &item.Total, &item.Unread); err != nil {
+			writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to list tags")
+			return
+		}
+		items = append(items, item)
+	}
+	if rows.Err() != nil {
+		writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to list tags")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": items})
+}
+
 func loadMessageQuery(r *http.Request, q messageQuerier, id uuid.UUID) (message, error) {
 	var item message
-	err := scanMessage(q.QueryRow(r.Context(), `SELECT m.id,m.title,m.body,m.token_id,m.source_label,c.slug,m.priority,m.status,m.starred,m.dedup_key,(SELECT count(*) FROM message_replies r WHERE r.message_id=m.id),m.payload,m.created_at,m.read_at,m.archived_at FROM messages m JOIN channels c ON c.id=m.channel_id WHERE m.id=$1 AND m.deleted_at IS NULL`, id), &item)
+	err := scanMessage(q.QueryRow(r.Context(), `SELECT m.id,m.title,m.body,m.token_id,m.source_label,c.slug,m.priority,m.status,m.starred,m.dedup_key,m.tags,(SELECT count(*) FROM message_replies r WHERE r.message_id=m.id),m.payload,m.created_at,m.read_at,m.archived_at FROM messages m JOIN channels c ON c.id=m.channel_id WHERE m.id=$1 AND m.deleted_at IS NULL`, id), &item)
 	return item, err
 }
 func scanMessage(row pgx.Row, item *message) error {
 	var payload []byte
-	err := row.Scan(&item.ID, &item.Title, &item.Body, &item.Source.ID, &item.Source.Name, &item.Channel, &item.Priority, &item.Status, &item.Starred, &item.DedupKey, &item.ReplyCount, &payload, &item.CreatedAt, &item.ReadAt, &item.ArchivedAt)
+	err := row.Scan(&item.ID, &item.Title, &item.Body, &item.Source.ID, &item.Source.Name, &item.Channel, &item.Priority, &item.Status, &item.Starred, &item.DedupKey, &item.Tags, &item.ReplyCount, &payload, &item.CreatedAt, &item.ReadAt, &item.ArchivedAt)
 	if err != nil {
 		return err
+	}
+	if item.Tags == nil {
+		item.Tags = []string{}
 	}
 	return json.Unmarshal(payload, &item.Payload)
 }

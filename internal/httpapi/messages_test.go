@@ -69,3 +69,38 @@ func TestValidateCreateMessageBoundaries(t *testing.T) {
 		}
 	}
 }
+
+func TestNormalizeTagsAndFilter(t *testing.T) {
+	got, err := normalizeTags([]string{" #SMS ", "otp", "sms", "", "  #SIM1 ", "银行"})
+	if err != nil {
+		t.Fatalf("normalizeTags failed: %v", err)
+	}
+	want := []string{"sms", "otp", "sim1", "银行"}
+	if len(got) != len(want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("got[%d]=%q, want %q", i, got[i], want[i])
+		}
+	}
+
+	if _, err := normalizeTags([]string{"bad tag"}); err == nil {
+		t.Fatal("tag with space accepted")
+	}
+	if _, err := normalizeTags([]string{strings.Repeat("a", 33)}); err == nil {
+		t.Fatal("overlong tag accepted")
+	}
+	tooMany := []string{"t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9", "t10", "t11"}
+	if _, err := normalizeTags(tooMany); err == nil {
+		t.Fatal("more than 10 tags accepted")
+	}
+
+	parsed, err := parseTagFilter("#SMS, otp , sms")
+	if err != nil {
+		t.Fatalf("parseTagFilter failed: %v", err)
+	}
+	if len(parsed) != 2 || parsed[0] != "sms" || parsed[1] != "otp" {
+		t.Fatalf("parseTagFilter got %v", parsed)
+	}
+}

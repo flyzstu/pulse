@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { useNavigate } from "react-router";
-import { MessagesSquare, Pencil, Plus, Tags, Trash2 } from "lucide-react";
+import { GitMerge, MessagesSquare, Pencil, Plus, Tags, Trash2 } from "lucide-react";
 import { PageHeader, PageBody } from "@/components/layout/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { ConfirmDialog, Spinner } from "@/components/ui/primitives";
+import { ConfirmDialog, Modal, Spinner } from "@/components/ui/primitives";
+import { Field, Input, Select } from "@/components/ui/input";
 import { EmptyState } from "@/components/common/EmptyState";
-import { useChannels, useDeleteChannel } from "@/api/hooks";
+import { useChannels, useDeleteChannel, useMergeChannel } from "@/api/hooks";
 import { isPulseApiError } from "@/api/client";
 import { useInbox } from "@/stores/inbox";
 import { toast } from "@/stores/toasts";
@@ -21,12 +22,28 @@ export function ChannelsPage() {
   const navigate = useNavigate();
   const channels = useChannels();
   const deleteChannel = useDeleteChannel();
+  const mergeChannel = useMergeChannel();
 
   const [creating, setCreating] = useState(false);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [editing, setEditing] = useState<Channel | null>(null);
   const [deleting, setDeleting] = useState<Channel | null>(null);
+  const [merging, setMerging] = useState<Channel | null>(null);
+  const [mergeTargetId, setMergeTargetId] = useState("");
+  const [mergeTag, setMergeTag] = useState("");
+  const [mergeMoveTokens, setMergeMoveTokens] = useState(true);
+  const [mergeDeleteSource, setMergeDeleteSource] = useState(true);
   const [createdToken, setCreatedToken] = useState<CreatedChannelToken | null>(null);
+
+  const openMerge = (source: Channel) => {
+    const candidates = (channels.data ?? []).filter((c) => c.id !== source.id);
+    const preferred = candidates.find((c) => c.slug === "general") ?? candidates[0];
+    setMerging(source);
+    setMergeTargetId(preferred?.id ?? "");
+    setMergeTag(source.slug);
+    setMergeMoveTokens(true);
+    setMergeDeleteSource(source.slug !== "general");
+  };
 
   const viewMessages = (slug: string) => {
     useInbox.getState().setFilters({ channel: slug });
@@ -102,6 +119,11 @@ export function ChannelsPage() {
                     <Button variant="text" size="sm" onClick={() => setEditing(channel)}>
                       {t("common.edit")}
                     </Button>
+                    {(channels.data ?? []).length > 1 && (
+                      <Button variant="text" size="sm" onClick={() => openMerge(channel)}>
+                        <GitMerge className="size-3.5" aria-hidden="true" /> {t("ch.merge")}
+                      </Button>
+                    )}
                     <Button
                       variant="text"
                       size="icon"
@@ -161,6 +183,89 @@ export function ChannelsPage() {
           }
         }}
       />
+
+      <Modal
+        open={!!merging}
+        onOpenChange={(open) => !open && setMerging(null)}
+        title={t("ch.mergeTitle", { n: merging?.name ?? "" })}
+      >
+        <div className="space-y-4">
+          <p className="text-body-md text-on-surface-variant">{t("ch.mergeDesc")}</p>
+          <Field label={t("ch.mergeTarget")} htmlFor="merge-target">
+            <Select
+              id="merge-target"
+              value={mergeTargetId}
+              onChange={(e) => setMergeTargetId(e.target.value)}
+            >
+              {(channels.data ?? [])
+                .filter((c) => c.id !== merging?.id)
+                .map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} ({c.slug})
+                  </option>
+                ))}
+            </Select>
+          </Field>
+          <Field label={t("ch.mergeTag")} htmlFor="merge-tag">
+            <Input
+              id="merge-tag"
+              value={mergeTag}
+              onChange={(e) => setMergeTag(e.target.value)}
+              placeholder={merging?.slug ?? ""}
+            />
+          </Field>
+          <label className="flex items-center gap-2 text-body-md text-on-surface">
+            <input
+              type="checkbox"
+              checked={mergeMoveTokens}
+              onChange={(e) => setMergeMoveTokens(e.target.checked)}
+            />
+            <span>{t("ch.mergeMoveTokens")}</span>
+          </label>
+          {merging?.slug !== "general" && (
+            <label className="flex items-center gap-2 text-body-md text-on-surface">
+              <input
+                type="checkbox"
+                checked={mergeDeleteSource}
+                onChange={(e) => setMergeDeleteSource(e.target.checked)}
+              />
+              <span>{t("ch.mergeDeleteSource")}</span>
+            </label>
+          )}
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="text" onClick={() => setMerging(null)}>
+              {t("common.cancel")}
+            </Button>
+            <Button
+              variant="filled"
+              disabled={!mergeTargetId || mergeChannel.isPending}
+              onClick={() => {
+                if (!merging || !mergeTargetId) return;
+                mergeChannel.mutate(
+                  {
+                    id: merging.id,
+                    input: {
+                      target_channel_id: mergeTargetId,
+                      add_tag: mergeTag.trim(),
+                      move_tokens: mergeMoveTokens,
+                      delete_source: merging.slug !== "general" && mergeDeleteSource,
+                    },
+                  },
+                  {
+                    onSuccess: (res) => {
+                      toast(t("toast.chMerged", { m: res.moved_messages, target: res.target_channel_slug }));
+                      setMerging(null);
+                    },
+                    onError: (err) => toast(err.message, { tone: "error" }),
+                  },
+                );
+              }}
+            >
+              {t("ch.mergeConfirm")}
+            </Button>
+          </div>
+        </div>
+      </Modal>
 
       <ConfirmDialog
         open={!!deleting}

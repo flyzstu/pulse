@@ -3,7 +3,31 @@ import type { components } from "./generated/api";
 /** Contract-derived resource types — never hand-edited to diverge from OpenAPI. */
 export type Schemas = components["schemas"];
 
-export type Message = Schemas["Message"];
+export type Message = Schemas["Message"] & { tags?: string[] };
+
+export interface TagSummary {
+  tag: string;
+  total: number;
+  unread: number;
+}
+
+export interface MergeChannelRequest {
+  target_channel_id: string;
+  add_tag?: string;
+  move_tokens?: boolean;
+  delete_source?: boolean;
+}
+
+export interface MergeChannelResult {
+  source_channel_id: string;
+  source_channel_slug: string;
+  target_channel_id: string;
+  target_channel_slug: string;
+  moved_messages: number;
+  moved_tokens: number;
+  added_tag: string;
+  source_deleted: boolean;
+}
 export type MessageStatus = Schemas["MessageStatus"];
 export type Priority = Schemas["Priority"];
 export type Channel = Schemas["Channel"];
@@ -33,6 +57,7 @@ export interface MessageListParams {
   status?: MessageStatus;
   priority?: Priority;
   channel?: string;
+  tag?: string;
   starred?: boolean;
   q?: string;
 }

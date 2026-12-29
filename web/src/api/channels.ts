@@ -1,5 +1,12 @@
 import { requestData, request } from "./client";
-import type { Channel, ChannelDetail, CreateChannelRequest, UpdateChannelRequest } from "./types";
+import type {
+  Channel,
+  ChannelDetail,
+  CreateChannelRequest,
+  MergeChannelRequest,
+  MergeChannelResult,
+  UpdateChannelRequest,
+} from "./types";
 
 export function listChannels(): Promise<Channel[]> {
   return requestData<Channel[]>("/api/v1/channels");
@@ -19,4 +26,8 @@ export function updateChannel(id: string, input: UpdateChannelRequest): Promise<
 
 export function deleteChannel(id: string): Promise<void> {
   return request<void>(`/api/v1/channels/${id}`, { method: "DELETE", empty: true });
+}
+
+export function mergeChannel(id: string, input: MergeChannelRequest): Promise<MergeChannelResult> {
+  return requestData<MergeChannelResult>(`/api/v1/channels/${id}/merge`, { method: "POST", body: input });
 }

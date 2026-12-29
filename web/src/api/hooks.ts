@@ -7,13 +7,14 @@ import {
   getMessage,
   listMessages,
   listReplies,
+  listTags,
   markAllMessagesRead,
   updateMessage,
   type MarkAllReadInput,
   type Reply,
   type UpdateMessageInput,
 } from "@/api/messages";
-import { createChannel, deleteChannel, getChannel, listChannels, updateChannel } from "@/api/channels";
+import { createChannel, deleteChannel, getChannel, listChannels, mergeChannel, updateChannel } from "@/api/channels";
 import {
   createChannelToken,
   listChannelTokens,
@@ -51,6 +52,7 @@ import type {
   CreateChannelRequest,
   CreateChannelTokenRequest,
   Device,
+  MergeChannelRequest,
   Message,
   MessageListParams,
   PushSubscriptionResource,
@@ -68,6 +70,7 @@ import type {
 
 export const queryKeys = {
   stats: ["stats"] as const,
+  tags: (channel?: string) => ["tags", channel ?? "all"] as const,
   messages: (params: MessageListParams) => ["messages", params] as const,
   message: (id: string) => ["message", id] as const,
   replies: (id: string) => ["message", id, "replies"] as const,
@@ -92,6 +95,13 @@ function invalidateChannel(qc: QueryClient, channelId: string) {
 
 export function useStats() {
   return useQuery({ queryKey: queryKeys.stats, queryFn: getStats });
+}
+
+export function useTags(channel?: string) {
+  return useQuery({
+    queryKey: queryKeys.tags(channel),
+    queryFn: () => listTags(channel),
+  });
 }
 
 /* --------------------------------- messages -------------------------------- */
@@ -317,6 +327,21 @@ export function useDeleteChannel() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: queryKeys.channels });
       void qc.invalidateQueries({ queryKey: ["messages"] });
+      void qc.invalidateQueries({ queryKey: ["tags"] });
+      void qc.invalidateQueries({ queryKey: queryKeys.settings });
+    },
+  });
+}
+
+export function useMergeChannel() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, input }: { id: string; input: MergeChannelRequest }) => mergeChannel(id, input),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.channels });
+      void qc.invalidateQueries({ queryKey: ["messages"] });
+      void qc.invalidateQueries({ queryKey: ["tags"] });
+      void qc.invalidateQueries({ queryKey: queryKeys.stats });
       void qc.invalidateQueries({ queryKey: queryKeys.settings });
     },
   });

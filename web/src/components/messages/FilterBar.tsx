@@ -2,7 +2,7 @@ import * as RadixDropdown from "@radix-ui/react-dropdown-menu";
 import { Check, ChevronDown, Search, X } from "lucide-react";
 import { Chip } from "@/components/ui/badge";
 import { useInbox } from "@/stores/inbox";
-import { useChannels } from "@/api/hooks";
+import { useChannels, useTags } from "@/api/hooks";
 import { useT, type TKey } from "@/i18n";
 import { cn } from "@/utils";
 
@@ -74,12 +74,15 @@ export function FilterBar({ onClear }: { onClear?: () => void }) {
   const t = useT();
   const channel = useInbox((s) => s.channel);
   const priority = useInbox((s) => s.priority);
+  const tag = useInbox((s) => s.tag);
   const setFilters = useInbox((s) => s.setFilters);
   const channels = useChannels().data ?? [];
+  const tags = useTags(channel !== "all" ? channel : undefined).data ?? [];
 
   const channelActive = channel !== "all";
   const priorityActive = priority !== "all";
-  const active = channelActive || priorityActive;
+  const tagActive = tag !== "all";
+  const active = channelActive || priorityActive || tagActive;
 
   const channelLabel = channels.find((c) => c.slug === channel)?.name ?? channel;
   const priorityLabel = priorityActive
@@ -90,6 +93,13 @@ export function FilterBar({ onClear }: { onClear?: () => void }) {
     { value: "all", label: t("filter.allChannels") },
     ...channels.map((c) => ({ value: c.slug, label: c.name })),
   ];
+  const tagOptions: MenuOption[] = [
+    { value: "all", label: t("filter.allTags") },
+    ...tags.map((item) => ({
+      value: item.tag,
+      label: item.unread > 0 ? `#${item.tag} (${item.unread})` : `#${item.tag}`,
+    })),
+  ];
   const priorityOptions: MenuOption[] = [
     { value: "all", label: t("filter.allPriorities") },
     ...PRIORITY_OPTIONS.map((p) => ({ value: p.value, label: t(p.key) })),
@@ -97,6 +107,16 @@ export function FilterBar({ onClear }: { onClear?: () => void }) {
 
   return (
     <div className="flex items-center gap-1.5 overflow-x-auto px-3 py-2">
+      {(tags.length > 0 || tagActive) && (
+        <FilterMenu
+          ariaLabel={t("filter.byTag")}
+          label={tagActive ? `#${tag}` : `${t("filters.tag")}: ${t("filter.allTags")}`}
+          active={tagActive}
+          selected={tag}
+          options={tagOptions}
+          onSelect={(v) => setFilters({ tag: v })}
+        />
+      )}
       <FilterMenu
         ariaLabel={t("filter.byChannel")}
         label={`${t("filters.channel")}: ${channelActive ? channelLabel : t("filter.allChannels")}`}

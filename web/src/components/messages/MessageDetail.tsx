@@ -5,6 +5,7 @@ import type { Message, Priority } from "@/api/types";
 import { formatDateTime } from "@/utils";
 import { useUpdateMessage, useDeleteMessage, useReplies, useCreateReply } from "@/api/hooks";
 import { useLocalPrefs } from "@/stores/settings";
+import { useInbox } from "@/stores/inbox";
 import { toast } from "@/stores/toasts";
 import { useT, type TKey } from "@/i18n";
 import { Badge } from "@/components/ui/badge";
@@ -177,6 +178,16 @@ export function MessageDetail({ message: listMessage, onBack, showBack, autoMark
         <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
           <Badge variant={priorityVariant}>{t(PRIORITY_KEY[message.priority])}</Badge>
           <Badge variant="normal">{channelName}</Badge>
+          {(message.tags ?? []).map((tag) => (
+            <button
+              key={tag}
+              type="button"
+              onClick={() => useInbox.getState().setFilters({ tag })}
+              className="rounded-full bg-primary-container/70 px-2 py-0.5 text-label-sm font-medium text-on-primary-container transition-colors hover:bg-primary-container"
+            >
+              #{tag}
+            </button>
+          ))}
           {isArchived && <Badge variant="neutral">{t("detail.archivedBadge")}</Badge>}
           <button
             type="button"

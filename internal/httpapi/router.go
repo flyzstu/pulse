@@ -76,6 +76,7 @@ func NewRouterWithFCM(version string, db *pgxpool.Pool, vapidPublicKey, vapidPri
 			w.WriteHeader(http.StatusNoContent)
 		})
 		dashboard.Get("/stats", func(w http.ResponseWriter, r *http.Request) { getStats(db, w, r) })
+		dashboard.Get("/tags", func(w http.ResponseWriter, r *http.Request) { listTags(db, w, r) })
 		dashboard.Get("/messages", func(w http.ResponseWriter, r *http.Request) { listMessages(db, w, r) })
 		dashboard.Post("/messages/mark-all-read", func(w http.ResponseWriter, r *http.Request) { markAllMessagesRead(db, w, r) })
 		dashboard.Get("/messages/{message_id}", func(w http.ResponseWriter, r *http.Request) { getMessage(db, w, r) })

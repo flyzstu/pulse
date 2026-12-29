@@ -14,8 +14,9 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/utils";
-import { useStats } from "@/api/hooks";
+import { useStats, useTags } from "@/api/hooks";
 import { useRealtime } from "@/websocket/client";
+import { useInbox } from "@/stores/inbox";
 import { useSession } from "@/stores/session";
 import { useUi } from "@/stores/ui";
 import { useT } from "@/i18n";
@@ -33,6 +34,9 @@ export function Sidebar({ collapsed, canToggle = true }: { collapsed: boolean; c
   const t = useT();
   const toggle = useUi();
   const stats = useStats();
+  const tags = useTags().data ?? [];
+  const activeTag = useInbox((s) => s.tag);
+  const setFilters = useInbox((s) => s.setFilters);
   const status = useRealtime((s) => s.status);
   const unread = stats.data?.unread ?? 0;
   const location = useLocation();
@@ -107,6 +111,43 @@ export function Sidebar({ collapsed, canToggle = true }: { collapsed: boolean; c
 
       <nav className={cn("flex-1 overflow-y-auto pb-2", collapsed ? "mt-1 px-1" : "mt-2 px-3")}>
         <NavGroup items={inbox} collapsed={collapsed} isActive={isActive} />
+        {!collapsed && tags.length > 0 && (
+          <div className="mt-3 px-2">
+            <div className="mb-1.5 px-1 text-label-sm font-semibold uppercase tracking-wide text-on-surface-variant">
+              {t("nav.tags")}
+            </div>
+            <div className="flex flex-wrap gap-1">
+              {tags.slice(0, 16).map((item) => {
+                const selected = activeTag === item.tag && location.pathname.startsWith("/inbox");
+                return (
+                  <button
+                    key={item.tag}
+                    type="button"
+                    onClick={() => {
+                      setFilters({ tag: selected ? "all" : item.tag });
+                      if (!location.pathname.startsWith("/inbox")) {
+                        void navigate("/inbox");
+                      }
+                    }}
+                    className={cn(
+                      "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs transition-colors",
+                      selected
+                        ? "border-primary bg-primary text-on-primary"
+                        : "border-outline-variant bg-surface text-on-surface-variant hover:border-primary hover:text-on-surface",
+                    )}
+                  >
+                    <span>#{item.tag}</span>
+                    {item.unread > 0 && (
+                      <span className={cn("text-[10px] tabular-nums", selected ? "text-on-primary/80" : "text-primary")}>
+                        {item.unread}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
         <div className="mx-3 my-2 h-px bg-outline-variant/60" aria-hidden="true" />
         <NavGroup items={sections} collapsed={collapsed} isActive={isActive} />
       </nav>

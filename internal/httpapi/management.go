@@ -59,6 +59,13 @@ type updateChannelRequest struct {
 	PushDeviceIDs *[]string `json:"push_device_ids,omitempty"`
 }
 
+type mergeChannelRequest struct {
+	TargetChannelID string  `json:"target_channel_id"`
+	AddTag          *string `json:"add_tag,omitempty"`
+	MoveTokens      *bool   `json:"move_tokens,omitempty"`
+	DeleteSource    *bool   `json:"delete_source,omitempty"`
+}
+
 func insertManagementEvent(r *http.Request, tx pgx.Tx, eventType, aggregateType string, id uuid.UUID, data map[string]any) error {
 	_, err := outbox.Insert(r.Context(), tx, eventType, aggregateType, id, data)
 	return err
@@ -70,6 +77,7 @@ func registerManagementRoutes(r chi.Router, db *pgxpool.Pool, vapidPublicKey, va
 	r.Get("/channels/{channel_id}", func(w http.ResponseWriter, r *http.Request) { getChannel(db, dataEncryptionKey, w, r) })
 	r.Patch("/channels/{channel_id}", func(w http.ResponseWriter, r *http.Request) { updateChannel(db, dataEncryptionKey, w, r) })
 	r.Delete("/channels/{channel_id}", func(w http.ResponseWriter, r *http.Request) { deleteChannel(db, w, r) })
+	r.Post("/channels/{channel_id}/merge", func(w http.ResponseWriter, r *http.Request) { mergeChannel(db, w, r) })
 	registerChannelTokenRoutes(r, db)
 	registerChannelDestinationRoutes(r, db, dataEncryptionKey)
 	r.Get("/devices", func(w http.ResponseWriter, r *http.Request) { listDevices(db, w, r) })
@@ -376,6 +384,148 @@ func deleteChannel(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(204)
+}
+
+func mergeChannel(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
+	sourceID, ok := pathUUID(w, r, "channel_id")
+	if !ok {
+		return
+	}
+	var req mergeChannelRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "invalid_request", "Invalid request body: "+err.Error())
+		return
+	}
+	targetID, err := uuid.Parse(strings.TrimSpace(req.TargetChannelID))
+	if err != nil {
+		writeError(w, r, http.StatusUnprocessableEntity, "validation_failed", "target_channel_id must be a valid UUID")
+		return
+	}
+	if sourceID == targetID {
+		writeError(w, r, http.StatusUnprocessableEntity, "validation_failed", "Source and target channels must be different")
+		return
+	}
+
+	moveTokens := true
+	if req.MoveTokens != nil {
+		moveTokens = *req.MoveTokens
+	}
+	deleteSource := true
+	if req.DeleteSource != nil {
+		deleteSource = *req.DeleteSource
+	}
+
+	tx, err := db.Begin(r.Context())
+	if err != nil {
+		writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to merge channel")
+		return
+	}
+	defer func() { _ = tx.Rollback(r.Context()) }()
+
+	var sourceSlug, targetSlug string
+	if err := tx.QueryRow(r.Context(), `SELECT slug FROM channels WHERE id=$1 FOR UPDATE`, sourceID).Scan(&sourceSlug); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, r, http.StatusNotFound, "not_found", "Source channel not found")
+			return
+		}
+		writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to load source channel")
+		return
+	}
+	if err := tx.QueryRow(r.Context(), `SELECT slug FROM channels WHERE id=$1 FOR UPDATE`, targetID).Scan(&targetSlug); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, r, http.StatusNotFound, "not_found", "Target channel not found")
+			return
+		}
+		writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to load target channel")
+		return
+	}
+
+	addedTag := ""
+	if req.AddTag == nil {
+		normalized, err := normalizeSingleTag(sourceSlug)
+		if err != nil {
+			writeError(w, r, http.StatusUnprocessableEntity, "validation_failed", err.Error())
+			return
+		}
+		addedTag = normalized
+	} else if strings.TrimSpace(*req.AddTag) != "" {
+		normalized, err := normalizeSingleTag(*req.AddTag)
+		if err != nil {
+			writeError(w, r, http.StatusUnprocessableEntity, "validation_failed", err.Error())
+			return
+		}
+		addedTag = normalized
+	}
+
+	if addedTag != "" {
+		if _, err := tx.Exec(r.Context(),
+			`UPDATE messages
+			 SET tags = ARRAY(SELECT DISTINCT t FROM unnest(tags || ARRAY[$2]::text[]) AS t ORDER BY t),
+			     updated_at = now()
+			 WHERE channel_id = $1 AND deleted_at IS NULL`,
+			sourceID, addedTag); err != nil {
+			writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to tag source messages")
+			return
+		}
+	}
+
+	msgTag, err := tx.Exec(r.Context(),
+		`UPDATE messages SET channel_id = $2, updated_at = now() WHERE channel_id = $1`,
+		sourceID, targetID)
+	if err != nil {
+		writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to move messages")
+		return
+	}
+	movedMessages := msgTag.RowsAffected()
+
+	var movedTokens int64
+	if moveTokens {
+		tokTag, err := tx.Exec(r.Context(),
+			`UPDATE channel_tokens SET channel_id = $2 WHERE channel_id = $1 AND revoked_at IS NULL`,
+			sourceID, targetID)
+		if err != nil {
+			writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to move channel tokens")
+			return
+		}
+		movedTokens = tokTag.RowsAffected()
+	}
+
+	if _, err := tx.Exec(r.Context(),
+		`UPDATE user_settings SET default_channel_id = $2 WHERE default_channel_id = $1`,
+		sourceID, targetID); err != nil {
+		writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to update default channel")
+		return
+	}
+
+	sourceDeleted := false
+	if deleteSource && sourceSlug != "general" {
+		delTag, err := tx.Exec(r.Context(), `DELETE FROM channels WHERE id = $1 AND slug <> 'general'`, sourceID)
+		if err != nil {
+			writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to delete source channel")
+			return
+		}
+		sourceDeleted = delTag.RowsAffected() > 0
+	}
+
+	result := map[string]any{
+		"source_channel_id":   sourceID,
+		"source_channel_slug": sourceSlug,
+		"target_channel_id":   targetID,
+		"target_channel_slug": targetSlug,
+		"moved_messages":      movedMessages,
+		"moved_tokens":        movedTokens,
+		"added_tag":           addedTag,
+		"source_deleted":      sourceDeleted,
+	}
+	if err := insertManagementEvent(r, tx, "channel.merged", "channel", targetID, result); err != nil {
+		writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to record merge event")
+		return
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to commit channel merge")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": result})
 }
 
 func getSettings(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {

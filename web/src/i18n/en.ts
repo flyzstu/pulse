@@ -604,6 +604,19 @@ export const en = {
   "dev.minPriorityHint": "This device only receives messages at or above this priority.",
   "toast.allMarkedRead": "Marked {n} unread messages as read",
   "toast.noUnreadToClear": "No unread messages to clear",
+  "filters.tag": "Tag",
+  "filter.allTags": "All tags",
+  "filter.byTag": "Filter by tag",
+  "nav.tags": "Tags",
+  "ch.merge": "Merge",
+  "ch.mergeTitle": "Merge channel “{n}”",
+  "ch.mergeDesc": "Move messages into the target channel and automatically tag them so nothing is lost.",
+  "ch.mergeTarget": "Target channel",
+  "ch.mergeTag": "Tag to add (leave blank to skip)",
+  "ch.mergeMoveTokens": "Also move active tokens to target channel (zero downtime)",
+  "ch.mergeDeleteSource": "Delete source channel after merge",
+  "ch.mergeConfirm": "Merge channel",
+  "toast.chMerged": "Merged {m} messages into {target}",
 } as const;
 
 export type TKey = keyof typeof en;

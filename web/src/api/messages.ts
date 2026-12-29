@@ -1,8 +1,14 @@
 import { requestData, request } from "./client";
-import type { Message, MessageListParams, MessagePage, PageMeta } from "./types";
+import type { Message, MessageListParams, MessagePage, PageMeta, TagSummary } from "./types";
 
 export function listMessages(params: MessageListParams): Promise<MessagePage> {
   return request<MessagePage>("/api/v1/messages", { query: params as Record<string, string | number | boolean | undefined> });
+}
+
+export function listTags(channel?: string): Promise<TagSummary[]> {
+  return requestData<TagSummary[]>("/api/v1/tags", {
+    query: channel ? { channel } : undefined,
+  });
 }
 
 export function getMessage(id: string): Promise<Message> {
@@ -21,6 +27,7 @@ export function updateMessage(id: string, input: UpdateMessageInput): Promise<Me
 export interface MarkAllReadInput {
   channel?: string;
   priority?: string;
+  tag?: string;
 }
 
 export function markAllMessagesRead(input?: MarkAllReadInput): Promise<{ updated: number }> {
