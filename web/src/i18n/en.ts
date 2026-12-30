@@ -617,6 +617,9 @@ export const en = {
   "ch.mergeDeleteSource": "Delete source channel after merge",
   "ch.mergeConfirm": "Merge channel",
   "toast.chMerged": "Merged {m} messages into {target}",
+  "dev.mutedTags": "Muted tags",
+  "dev.mutedTagsLabel": "Muted",
+  "dev.mutedTagsHint": "Skip Web Push and FCM delivery to this device when a message has any of these tags (e.g. mute sms on iOS).",
 } as const;
 
 export type TKey = keyof typeof en;

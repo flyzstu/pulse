@@ -157,7 +157,7 @@ func createMessage(db *pgxpool.Pool, fcmEnabled bool, w http.ResponseWriter, r *
 		writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to record message event")
 		return
 	}
-	if err := enqueueDeliveryAttempts(r.Context(), tx, identity.ChannelID, createdID, req.Priority, fcmEnabled); err != nil {
+	if err := enqueueDeliveryAttempts(r.Context(), tx, identity.ChannelID, createdID, req.Priority, req.Tags, fcmEnabled); err != nil {
 		writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to queue deliveries")
 		return
 	}

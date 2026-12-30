@@ -11,7 +11,10 @@ import (
 // destination plus the Web Push subscriptions selected by the channel scope.
 // FCM device fan-out only runs when the server has FCM configured, so an
 // unconfigured deployment keeps its existing channels completely untouched.
-func enqueueDeliveryAttempts(ctx context.Context, tx pgx.Tx, channelID, messageID uuid.UUID, priority string, fcmEnabled bool) error {
+func enqueueDeliveryAttempts(ctx context.Context, tx pgx.Tx, channelID, messageID uuid.UUID, priority string, tags []string, fcmEnabled bool) error {
+	if tags == nil {
+		tags = []string{}
+	}
 	_, err := tx.Exec(ctx,
 		`INSERT INTO delivery_attempts(message_id, subscription_id, status)
 		 SELECT $1, p.id, 'pending'
@@ -20,6 +23,7 @@ func enqueueDeliveryAttempts(ctx context.Context, tx pgx.Tx, channelID, messageI
 		 JOIN channels c ON c.id = $2
 		 WHERE c.push_enabled
 		   AND d.enabled AND d.revoked_at IS NULL
+		   AND NOT (d.muted_tags && $4::text[])
 		   AND (c.push_scope = 'all' OR EXISTS (
 		       SELECT 1 FROM channel_push_devices cpd
 		       WHERE cpd.channel_id = c.id AND cpd.device_id = d.id
@@ -28,7 +32,7 @@ func enqueueDeliveryAttempts(ctx context.Context, tx pgx.Tx, channelID, messageI
 		       >= array_position(ARRAY['low','normal','high','critical']::varchar[], d.min_priority)
 		   AND p.disabled_at IS NULL
 		   AND (p.expiration_time IS NULL OR p.expiration_time > (extract(epoch FROM now())*1000)::bigint)`,
-		messageID, channelID, priority)
+		messageID, channelID, priority, tags)
 	if err != nil {
 		return err
 	}
@@ -52,6 +56,7 @@ func enqueueDeliveryAttempts(ctx context.Context, tx pgx.Tx, channelID, messageI
 		 JOIN channels c ON c.id = $2
 		 WHERE d.fcm_token IS NOT NULL AND d.fcm_disabled_at IS NULL
 		   AND d.enabled AND d.revoked_at IS NULL
+		   AND NOT (d.muted_tags && $4::text[])
 		   AND c.push_enabled
 		   AND (c.push_scope = 'all' OR EXISTS (
 		       SELECT 1 FROM channel_push_devices cpd
@@ -59,6 +64,6 @@ func enqueueDeliveryAttempts(ctx context.Context, tx pgx.Tx, channelID, messageI
 		   ))
 		   AND array_position(ARRAY['low','normal','high','critical']::varchar[], $3::varchar)
 		       >= array_position(ARRAY['low','normal','high','critical']::varchar[], d.min_priority)`,
-		messageID, channelID, priority)
+		messageID, channelID, priority, tags)
 	return err
 }

@@ -11,6 +11,7 @@ import {
   usePushSubscriptions,
   useRegisterDevice,
   useRevokeDevice,
+  useTags,
   useTestDevice,
   useUpdateDevice,
 } from "@/api/hooks";
@@ -185,6 +186,16 @@ function DeviceRow({
           {" · "}
           {t("dev.lastSeen", { s: device.last_seen_at ? timeAgo(device.last_seen_at) : t("common.never") })}
         </div>
+        {(device.muted_tags ?? []).length > 0 && (
+          <div className="mt-1 flex flex-wrap items-center gap-1">
+            <span className="text-label-sm text-on-surface-variant">{t("dev.mutedTagsLabel")}:</span>
+            {(device.muted_tags ?? []).map((tag) => (
+              <Badge key={tag} variant="neutral" className="px-1.5 py-0 text-label-sm">
+                #{tag}
+              </Badge>
+            ))}
+          </div>
+        )}
       </div>
       <div className="flex shrink-0 items-center gap-0.5">
         <Button
@@ -232,9 +243,27 @@ function DeviceEditModal({
 }) {
   const t = useT();
   const updateDevice = useUpdateDevice();
+  const allTags = useTags().data ?? [];
   const [name, setName] = useState(device.name);
   const [identifier, setIdentifier] = useState(device.identifier);
   const [minPriority, setMinPriority] = useState<Priority>(device.min_priority);
+  const [mutedTagsRaw, setMutedTagsRaw] = useState((device.muted_tags ?? []).join(", "));
+
+  const parseMutedTags = (raw: string): string[] =>
+    Array.from(
+      new Set(
+        raw
+          .split(/[,，;\s]+/)
+          .map((s) => s.replace(/^#+/, "").trim().toLowerCase())
+          .filter(Boolean),
+      ),
+    );
+
+  const toggleSuggestedTag = (tag: string) => {
+    const current = parseMutedTags(mutedTagsRaw);
+    const next = current.includes(tag) ? current.filter((x) => x !== tag) : [...current, tag];
+    setMutedTagsRaw(next.join(", "));
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -246,6 +275,7 @@ function DeviceEditModal({
           name: name.trim(),
           identifier: identifier.trim().toLowerCase(),
           min_priority: minPriority,
+          muted_tags: parseMutedTags(mutedTagsRaw),
         },
       },
       {
@@ -257,6 +287,8 @@ function DeviceEditModal({
       },
     );
   };
+
+  const currentMuted = parseMutedTags(mutedTagsRaw);
 
   return (
     <Modal open={open} onOpenChange={onOpenChange} title={t("dev.editTitle")}>
@@ -282,6 +314,35 @@ function DeviceEditModal({
               </option>
             ))}
           </Select>
+        </Field>
+
+        <Field label={t("dev.mutedTags")} hint={t("dev.mutedTagsHint")}>
+          <Input
+            value={mutedTagsRaw}
+            onChange={(e) => setMutedTagsRaw(e.target.value)}
+            placeholder="sms, news"
+          />
+          {allTags.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {allTags.slice(0, 12).map((item) => {
+                const active = currentMuted.includes(item.tag);
+                return (
+                  <button
+                    key={item.tag}
+                    type="button"
+                    onClick={() => toggleSuggestedTag(item.tag)}
+                    className={
+                      active
+                        ? "rounded-full bg-error-container px-2.5 py-0.5 text-xs font-medium text-on-error-container"
+                        : "rounded-full border border-outline-variant bg-surface px-2.5 py-0.5 text-xs text-on-surface-variant hover:border-primary"
+                    }
+                  >
+                    {active ? `✕ #${item.tag}` : `#${item.tag}`}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </Field>
 
         <div className="flex justify-end gap-2 pt-2">

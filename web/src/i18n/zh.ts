@@ -597,4 +597,7 @@ export const zh: Record<TKey, string> = {
   "ch.mergeDeleteSource": "合并后删除源频道",
   "ch.mergeConfirm": "确认合并",
   "toast.chMerged": "已合并 {m} 条消息至 {target}",
+  "dev.mutedTags": "屏蔽推送的标签",
+  "dev.mutedTagsLabel": "已屏蔽",
+  "dev.mutedTagsHint": "消息包含这些标签时，服务端不再向该设备下发推送通知（如 iOS 屏蔽 sms 避免二次弹窗）。",
 };

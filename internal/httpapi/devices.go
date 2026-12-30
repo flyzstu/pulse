@@ -25,6 +25,7 @@ type deviceRecord struct {
 	UserAgent      *string    `json:"user_agent"`
 	Enabled        bool       `json:"enabled"`
 	MinPriority    string     `json:"min_priority"`
+	MutedTags      []string   `json:"muted_tags"`
 	LastSeenAt     *time.Time `json:"last_seen_at"`
 	CreatedAt      time.Time  `json:"created_at"`
 	// FCMEnabled reports whether a usable FCM registration token is stored.
@@ -33,16 +34,20 @@ type deviceRecord struct {
 }
 
 type updateDeviceRequest struct {
-	Name        *string `json:"name,omitempty"`
-	Identifier  *string `json:"identifier,omitempty"`
-	MinPriority *string `json:"min_priority,omitempty"`
+	Name        *string   `json:"name,omitempty"`
+	Identifier  *string   `json:"identifier,omitempty"`
+	MinPriority *string   `json:"min_priority,omitempty"`
+	MutedTags   *[]string `json:"muted_tags,omitempty"`
 }
 
-const deviceSelect = `SELECT id, installation_id, name, identifier, platform, user_agent, enabled, min_priority, last_seen_at, created_at, (fcm_token IS NOT NULL AND fcm_disabled_at IS NULL) AS fcm_enabled FROM devices`
+const deviceSelect = `SELECT id, installation_id, name, identifier, platform, user_agent, enabled, min_priority, muted_tags, last_seen_at, created_at, (fcm_token IS NOT NULL AND fcm_disabled_at IS NULL) AS fcm_enabled FROM devices`
 
 func scanDevice(row pgx.Row) (deviceRecord, error) {
 	var x deviceRecord
-	err := row.Scan(&x.ID, &x.InstallationID, &x.Name, &x.Identifier, &x.Platform, &x.UserAgent, &x.Enabled, &x.MinPriority, &x.LastSeenAt, &x.CreatedAt, &x.FCMEnabled)
+	err := row.Scan(&x.ID, &x.InstallationID, &x.Name, &x.Identifier, &x.Platform, &x.UserAgent, &x.Enabled, &x.MinPriority, &x.MutedTags, &x.LastSeenAt, &x.CreatedAt, &x.FCMEnabled)
+	if x.MutedTags == nil {
+		x.MutedTags = []string{}
+	}
 	return x, err
 }
 
@@ -112,9 +117,9 @@ func registerDevice(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 		// Refresh activity only; never overwrite user-configured name/identifier.
 		err = tx.QueryRow(r.Context(),
 			`UPDATE devices SET platform=$1,user_agent=$2,enabled=true,revoked_at=NULL,last_seen_at=now(),updated_at=now() WHERE installation_id=$3
-			 RETURNING id, installation_id, name, identifier, platform, user_agent, enabled, min_priority, last_seen_at, created_at`,
+			 RETURNING id, installation_id, name, identifier, platform, user_agent, enabled, min_priority, muted_tags, last_seen_at, created_at`,
 			req.Platform, req.UserAgent, req.InstallationID).Scan(
-			&x.ID, &x.InstallationID, &x.Name, &x.Identifier, &x.Platform, &x.UserAgent, &x.Enabled, &x.MinPriority, &x.LastSeenAt, &x.CreatedAt)
+			&x.ID, &x.InstallationID, &x.Name, &x.Identifier, &x.Platform, &x.UserAgent, &x.Enabled, &x.MinPriority, &x.MutedTags, &x.LastSeenAt, &x.CreatedAt)
 		if err != nil {
 			writeError(w, r, 500, "internal_error", "Unable to refresh device")
 			return
@@ -133,14 +138,17 @@ func registerDevice(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 		}
 		err = tx.QueryRow(r.Context(),
 			`INSERT INTO devices (installation_id, name, identifier, platform, user_agent) VALUES ($1,$2,$3,$4,$5)
-			 RETURNING id, installation_id, name, identifier, platform, user_agent, enabled, min_priority, last_seen_at, created_at`,
+			 RETURNING id, installation_id, name, identifier, platform, user_agent, enabled, min_priority, muted_tags, last_seen_at, created_at`,
 			req.InstallationID, name, identifier, req.Platform, req.UserAgent).Scan(
-			&x.ID, &x.InstallationID, &x.Name, &x.Identifier, &x.Platform, &x.UserAgent, &x.Enabled, &x.MinPriority, &x.LastSeenAt, &x.CreatedAt)
+			&x.ID, &x.InstallationID, &x.Name, &x.Identifier, &x.Platform, &x.UserAgent, &x.Enabled, &x.MinPriority, &x.MutedTags, &x.LastSeenAt, &x.CreatedAt)
 		if err != nil {
 			writeError(w, r, 500, "internal_error", "Unable to register new device")
 			return
 		}
 		created = true
+	}
+	if x.MutedTags == nil {
+		x.MutedTags = []string{}
 	}
 
 	// Register or rotate the FCM token. The same installation_id posting a new
@@ -183,7 +191,7 @@ func updateDevice(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, 400, "invalid_request", "Invalid request body: "+err.Error())
 		return
 	}
-	if req.Name == nil && req.Identifier == nil && req.MinPriority == nil {
+	if req.Name == nil && req.Identifier == nil && req.MinPriority == nil && req.MutedTags == nil {
 		writeError(w, r, 400, "invalid_request", "At least one field is required")
 		return
 	}
@@ -236,10 +244,18 @@ func updateDevice(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 		}
 		x.MinPriority = priority
 	}
+	if req.MutedTags != nil {
+		normalized, err := normalizeTags(*req.MutedTags)
+		if err != nil {
+			writeError(w, r, 422, "validation_failed", err.Error())
+			return
+		}
+		x.MutedTags = normalized
+	}
 
 	err = tx.QueryRow(r.Context(),
-		`UPDATE devices SET name=$1,identifier=$2,min_priority=$3,updated_at=now() WHERE id=$4 RETURNING updated_at`,
-		x.Name, x.Identifier, x.MinPriority, x.ID).Scan(new(time.Time))
+		`UPDATE devices SET name=$1,identifier=$2,min_priority=$3,muted_tags=$4,updated_at=now() WHERE id=$5 RETURNING updated_at`,
+		x.Name, x.Identifier, x.MinPriority, x.MutedTags, x.ID).Scan(new(time.Time))
 	if err != nil {
 		writeError(w, r, 500, "internal_error", "Unable to update device")
 		return
