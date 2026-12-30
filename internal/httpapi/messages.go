@@ -90,8 +90,10 @@ func createMessage(db *pgxpool.Pool, fcmEnabled bool, w http.ResponseWriter, r *
 		return
 	}
 	// Compatibility window: the channel used to be a request field. It is now
-	// implied by the token; accept it only when it matches.
-	if req.Channel != "" && !strings.EqualFold(req.Channel, identity.ChannelSlug) {
+	// implied by the token; accept it when it matches the token's channel slug
+	// or one of the token's default_tags (so tokens migrated via channel merge
+	// keep working without reconfiguring legacy senders).
+	if req.Channel != "" && !strings.EqualFold(req.Channel, identity.ChannelSlug) && !contains(identity.DefaultTags, req.Channel) {
 		writeError(w, r, http.StatusConflict, "channel_conflict", "Channel is determined by the token")
 		return
 	}
