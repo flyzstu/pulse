@@ -14,6 +14,16 @@
 
 ---
 
+## 界面预览
+
+> 下图为脱敏示例界面，展示桌面 Web 控制台、移动端 4-Tab PWA、策略频道收敛（原生 `#tag` 弱聚合）以及接收端设备级标签屏蔽（`muted_tags`）。
+
+![Pulse Web 控制台与移动端 PWA](docs/screenshots/web-pwa-overview.png)
+
+![策略频道收敛与设备级标签屏蔽](docs/screenshots/web-routing-dark.png)
+
+---
+
 ## 快速开始（Docker Compose，5 分钟跑通）
 
 环境要求：Docker 与 Docker Compose。
@@ -79,7 +89,8 @@ curl -X POST http://localhost:8080/api/v1/messages \
   -d '{
     "title": "备份完成",
     "body": "全量备份完成，共耗时 42 秒。",
-    "priority": "high"
+    "priority": "high",
+    "tags": ["backup", "ops"]
   }'
 ```
 
