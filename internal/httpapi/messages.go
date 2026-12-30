@@ -98,6 +98,9 @@ func createMessage(db *pgxpool.Pool, fcmEnabled bool, w http.ResponseWriter, r *
 	if req.Priority == "" {
 		req.Priority = "normal"
 	}
+	if len(identity.DefaultTags) > 0 {
+		req.Tags = mergeTagsCapped(identity.DefaultTags, req.Tags, maxTagsPerMessage)
+	}
 	if req.Payload == nil {
 		req.Payload = map[string]any{}
 	}
@@ -257,6 +260,32 @@ func parseTagFilter(raw string) ([]string, error) {
 	}
 	parts := strings.Split(raw, ",")
 	return normalizeTags(parts)
+}
+
+func mergeTagsCapped(defaults, requested []string, capLimit int) []string {
+	seen := make(map[string]struct{}, len(defaults)+len(requested))
+	out := make([]string, 0, len(defaults)+len(requested))
+	appendAll := func(src []string) {
+		for _, item := range src {
+			t, err := normalizeSingleTag(item)
+			if err != nil || t == "" {
+				continue
+			}
+			if _, ok := seen[t]; ok {
+				continue
+			}
+			seen[t] = struct{}{}
+			out = append(out, t)
+			if len(out) >= capLimit {
+				return
+			}
+		}
+	}
+	appendAll(defaults)
+	if len(out) < capLimit {
+		appendAll(requested)
+	}
+	return out
 }
 
 func listMessages(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {

@@ -103,4 +103,9 @@ func TestNormalizeTagsAndFilter(t *testing.T) {
 	if len(parsed) != 2 || parsed[0] != "sms" || parsed[1] != "otp" {
 		t.Fatalf("parseTagFilter got %v", parsed)
 	}
+
+	merged := mergeTagsCapped([]string{"sms", "otp"}, []string{"OTP", "bank"}, 10)
+	if len(merged) != 3 || merged[0] != "sms" || merged[1] != "otp" || merged[2] != "bank" {
+		t.Fatalf("mergeTagsCapped got %v", merged)
+	}
 }

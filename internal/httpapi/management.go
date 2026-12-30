@@ -480,14 +480,31 @@ func mergeChannel(db *pgxpool.Pool, w http.ResponseWriter, r *http.Request) {
 
 	var movedTokens int64
 	if moveTokens {
-		tokTag, err := tx.Exec(r.Context(),
-			`UPDATE channel_tokens SET channel_id = $2 WHERE channel_id = $1 AND revoked_at IS NULL`,
-			sourceID, targetID)
-		if err != nil {
+		var tokTagErr error
+		if addedTag != "" {
+			tokTag, err := tx.Exec(r.Context(),
+				`UPDATE channel_tokens
+				 SET channel_id = $2,
+				     default_tags = ARRAY(SELECT DISTINCT t FROM unnest(default_tags || ARRAY[$3]::text[]) AS t ORDER BY t)
+				 WHERE channel_id = $1 AND revoked_at IS NULL`,
+				sourceID, targetID, addedTag)
+			tokTagErr = err
+			if err == nil {
+				movedTokens = tokTag.RowsAffected()
+			}
+		} else {
+			tokTag, err := tx.Exec(r.Context(),
+				`UPDATE channel_tokens SET channel_id = $2 WHERE channel_id = $1 AND revoked_at IS NULL`,
+				sourceID, targetID)
+			tokTagErr = err
+			if err == nil {
+				movedTokens = tokTag.RowsAffected()
+			}
+		}
+		if tokTagErr != nil {
 			writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to move channel tokens")
 			return
 		}
-		movedTokens = tokTag.RowsAffected()
 	}
 
 	if _, err := tx.Exec(r.Context(),

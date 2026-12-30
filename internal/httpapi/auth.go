@@ -17,6 +17,7 @@ type authIdentity struct {
 	ChannelID   uuid.UUID
 	ChannelSlug string
 	Label       string
+	DefaultTags []string
 }
 
 func BootstrapSession(ctx context.Context, db *pgxpool.Pool, token string) error {
@@ -62,14 +63,17 @@ func channelAuth(db *pgxpool.Pool, next http.Handler) http.Handler {
 		hash := sha256.Sum256([]byte(authorization[1]))
 		var identity authIdentity
 		err := db.QueryRow(r.Context(),
-			`SELECT t.id, t.channel_id, c.slug, t.label
+			`SELECT t.id, t.channel_id, c.slug, t.label, t.default_tags
 			 FROM channel_tokens t
 			 JOIN channels c ON c.id = t.channel_id
 			 WHERE t.key_hash=$1 AND t.revoked_at IS NULL`,
-			hash[:]).Scan(&identity.TokenID, &identity.ChannelID, &identity.ChannelSlug, &identity.Label)
+			hash[:]).Scan(&identity.TokenID, &identity.ChannelID, &identity.ChannelSlug, &identity.Label, &identity.DefaultTags)
 		if err != nil {
 			writeError(w, r, http.StatusUnauthorized, "unauthorized", "Invalid channel token")
 			return
+		}
+		if identity.DefaultTags == nil {
+			identity.DefaultTags = []string{}
 		}
 		_, _ = db.Exec(r.Context(), `UPDATE channel_tokens SET last_used_at=now() WHERE id=$1 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')`, identity.TokenID)
 		ctx := context.WithValue(r.Context(), authContextKey{}, identity)
